@@ -15,8 +15,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 # Build-time environment variables (client-side Next.js inlines NEXT_PUBLIC_*)
-ARG NEXT_PUBLIC_SUPABASE_URL="https://xpqizarctxbexawnzogb.supabase.co"
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY="sb_publishable_XFsYigKpFPQhMK9X73FBSQ_K25rV-xm"
+ARG NEXT_PUBLIC_SUPABASE_URL="https://ifywkbanpwerjtlmvnew.supabase.co"
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY="sb_publishable_m1BcPrEy6WMIFI5blWl8_g_YaqkdS3I"
 ARG NEXT_PUBLIC_APP_URL="https://locatogo.com"
 ARG NEXT_PUBLIC_MAP_TILE_URL="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
 ARG NEXT_PUBLIC_MAP_TILE_ATTRIBUTION="&copy; OpenStreetMap contributors"
