@@ -1,9 +1,7 @@
 name: AI Company Enrichment
 
 on:
-  schedule:
-    # Runs once a day at midnight UTC to process up to 1,500 companies
-    - cron: '0 0 * * *'
+  # Scheduled cron disabled to avoid unnecessary Supabase log ingestion quota usage.
   workflow_dispatch: # Allows manual triggering from the GitHub UI
 
 jobs:

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { detectBoard, fetchCareerPageJobs, fetchJobs } from "@/lib/jobs/providers";
+import { syncListingJobs } from "@/lib/jobs/sync-batch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,69 +19,17 @@ async function syncCompany(
   supabase: SupabaseClient<any, any, any>,
   company: { id: string; tenant_id: string; title: string; careers_url: string | null; website: string | null }
 ): Promise<{ synced: boolean; jobs: number; skipped: boolean }> {
-  const board = detectBoard(company.careers_url);
   const sourceUrl = company.careers_url || company.website;
-
   if (!isLikelyEmployer(company.title, company.website) || !sourceUrl) {
     return { synced: false, jobs: 0, skipped: true };
   }
 
-  try {
-    const provider = board?.provider || "career-page";
-    const jobs = board ? await fetchJobs(board) : await fetchCareerPageJobs(sourceUrl);
-    const providerIds = jobs.map((job) => job.providerJobId);
-
-    for (const job of jobs) {
-      const atsJobId = `${provider}:${job.providerJobId}`;
-      const jobRecord = {
-        tenant_id: company.tenant_id,
-        listing_id: company.id,
-        title: job.title,
-        department: job.department,
-        location_name: job.locationName,
-        workplace_type: job.workplaceType,
-        apply_url: job.applyUrl,
-        ats_job_id: atsJobId,
-        posted_at: job.postedAt || new Date().toISOString(),
-        is_active: true,
-      };
-      const { data: existingJob } = await supabase
-        .from("company_jobs")
-        .select("id")
-        .eq("listing_id", company.id)
-        .eq("ats_job_id", atsJobId)
-        .maybeSingle();
-
-      if (existingJob) {
-        await supabase.from("company_jobs").update(jobRecord).eq("id", existingJob.id);
-      } else {
-        await supabase.from("company_jobs").insert(jobRecord);
-      }
-    }
-
-    // Mark stale jobs as inactive
-    let staleQuery = supabase
-      .from("company_jobs")
-      .update({ is_active: false })
-      .eq("listing_id", company.id)
-      .eq("is_active", true);
-    if (providerIds.length) {
-      const atsIds = providerIds.map((id) => `${provider}:${id}`);
-      staleQuery = staleQuery.not("ats_job_id", "in", `(${atsIds.join(",")})`);
-    }
-    await staleQuery;
-
-    // Update active job count + last synced timestamp
-    await supabase
-      .from("listings")
-      .update({ active_jobs_count: jobs.length, updated_at: new Date().toISOString() })
-      .eq("id", company.id);
-
-    return { synced: true, jobs: jobs.length, skipped: false };
-  } catch (err) {
-    console.error(`[job-sync] ${company.title}:`, err);
+  const result = await syncListingJobs(supabase, company, { includeCareerPage: true });
+  if (!result.synced) {
+    if (result.errorMessage) console.error(`[job-sync] ${company.title}:`, result.errorMessage);
     return { synced: false, jobs: 0, skipped: false };
   }
+  return { synced: true, jobs: result.activeJobs, skipped: false };
 }
 
 export async function GET(request: Request) {

@@ -181,7 +181,7 @@ async function getContext(supabase: SupabaseClient) {
   if (domainError || !domains?.length) throw new Error(`Unable to find a domain: ${domainError?.message || "unknown error"}`);
 
   for (const domain of domains) {
-    const { data: category } = await supabase
+    const { data: domainCategory } = await supabase
       .from("categories")
       .select("id")
       .eq("tenant_id", domain.tenant_id)
@@ -189,7 +189,17 @@ async function getContext(supabase: SupabaseClient) {
       .order("sort_order")
       .limit(1)
       .maybeSingle();
-    if (category) return { tenantId: domain.tenant_id, domainId: domain.id, categoryId: category.id };
+    if (domainCategory) return { tenantId: domain.tenant_id, domainId: domain.id, categoryId: domainCategory.id };
+
+    const { data: sharedCategory } = await supabase
+      .from("categories")
+      .select("id")
+      .eq("tenant_id", domain.tenant_id)
+      .is("domain_id", null)
+      .order("sort_order")
+      .limit(1)
+      .maybeSingle();
+    if (sharedCategory) return { tenantId: domain.tenant_id, domainId: domain.id, categoryId: sharedCategory.id };
   }
 
   throw new Error("Unable to find a category attached to any available domain");

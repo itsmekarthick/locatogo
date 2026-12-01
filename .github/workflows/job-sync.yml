@@ -1,9 +1,7 @@
 name: ATS Global Job Sync
 
 on:
-  schedule:
-    # Runs at 00:00 and 12:00 every day
-    - cron: '0 0,12 * * *'
+  # Scheduled cron disabled to avoid unnecessary Supabase log ingestion quota usage.
   workflow_dispatch: # Allows manual triggering from the GitHub UI
 
 jobs:

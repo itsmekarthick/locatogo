@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils/cn";
 /** Re-renders the server data on an interval while the tab is visible. */
 export function LiveRefresh({ intervalMs = 30_000 }: { intervalMs?: number }) {
   const router = useRouter();
-  const [live, setLive] = useState(true);
+  const [live, setLive] = useState(false);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {

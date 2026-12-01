@@ -2534,6 +2534,7 @@ async function fetchAtsJobs(company: RealCompanyDef): Promise<any[]> {
         location_name: j.location?.name || company.city,
         workplace_type: (j.location?.name || "").toLowerCase().includes("remote") ? "remote" : "hybrid",
         apply_url: j.absolute_url,
+        ats_job_id: j.id ? `greenhouse:${j.id}` : `greenhouse:${j.absolute_url}`,
         posted_at: j.updated_at || new Date().toISOString(),
       }));
     } else if (company.ats_type === "ashby") {
@@ -2549,6 +2550,7 @@ async function fetchAtsJobs(company: RealCompanyDef): Promise<any[]> {
         location_name: j.location || company.city,
         workplace_type: j.isRemote ? "remote" : "hybrid",
         apply_url: j.jobUrl,
+        ats_job_id: j.id ? `ashby:${j.id}` : `ashby:${j.jobUrl}`,
         posted_at: j.publishedAt || new Date().toISOString(),
       }));
     }
@@ -2576,10 +2578,11 @@ async function main() {
   }
 
   // Get tenant ID & category ID
-  const { data: tenants } = await supabase.from("tenants").select("id").limit(1);
+  const { data: karthickTenant } = await supabase.from("tenants").select("id").eq("slug", "karthick").maybeSingle();
+  const { data: tenants } = karthickTenant ? { data: [karthickTenant] } : await supabase.from("tenants").select("id").limit(1);
   const tenantId = tenants?.[0]?.id || "1c186ac3-a365-4653-bd47-b87758890dfb";
 
-  const { data: cat } = await supabase.from("categories").select("id").eq("tenant_id", tenantId).limit(1).single();
+  const { data: cat } = await supabase.from("categories").select("id").eq("tenant_id", tenantId).eq("slug", "tech-coworking").maybeSingle();
   const categoryId = cat?.id;
 
   let insertedCompanies = 0;
@@ -2638,6 +2641,7 @@ async function main() {
 
     // Insert active jobs if available
     if (listing && rawJobs.length > 0) {
+      await supabase.from("company_jobs").delete().eq("listing_id", listing.id);
       const jobRows = rawJobs.slice(0, 50).map((j) => ({
         tenant_id: tenantId,
         listing_id: listing.id,
@@ -2646,6 +2650,7 @@ async function main() {
         location_name: j.location_name,
         workplace_type: j.workplace_type,
         apply_url: j.apply_url,
+        ats_job_id: j.ats_job_id,
         posted_at: j.posted_at,
         is_active: true,
       }));
