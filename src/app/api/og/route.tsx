@@ -31,19 +31,24 @@ export async function GET(request: NextRequest) {
             <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
               <div
                 style={{
-                  width: "48px",
-                  height: "48px",
+                  width: "52px",
+                  height: "52px",
                   borderRadius: "14px",
-                  backgroundColor: "#0284c7",
+                  backgroundColor: "#0B1324",
+                  border: "1.5px solid rgba(125, 211, 252, 0.38)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  color: "#ffffff",
-                  fontSize: "26px",
-                  fontWeight: "bold",
                 }}
               >
-                📍
+                <svg width="44" height="44" viewBox="0 0 64 64" fill="none">
+                  <path
+                    d="M32 51.5C28 46.5 17.5 38 17.5 27.5A14.5 14.5 0 1 1 46.5 27.5C46.5 38 36 46.5 32 51.5Z"
+                    fill="#0EA5E9"
+                  />
+                  <circle cx="32" cy="27" r="7.5" fill="#0B1324" />
+                  <path d="M36.6 22.4L27.4 25.8L31 28L33.2 31.6L36.6 22.4Z" fill="#FFFFFF" />
+                </svg>
               </div>
               <div style={{ display: "flex", color: "#ffffff", fontSize: "32px", fontWeight: "900", letterSpacing: "-0.5px" }}>
                 LocaToGo<span style={{ color: "#0ea5e9" }}>.</span>
