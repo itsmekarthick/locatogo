@@ -35,6 +35,8 @@ type GridViewProps = {
   pageSize: number;
   companies: CompanyDetail[];
   loading: boolean;
+  loadError: boolean;
+  onRetry: () => void;
   stage: string;
   onStage: (stage: string) => void;
   onPage: (page: number) => void;
@@ -51,6 +53,8 @@ export function GridView({
   pageSize,
   companies,
   loading,
+  loadError,
+  onRetry,
   stage,
   onStage,
   onPage,
@@ -65,7 +69,7 @@ export function GridView({
         <div>
           <h2 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{hubName} tech ecosystem</h2>
           <p className="mt-1 text-sm text-fg-muted">
-            Showing {companies.length.toLocaleString("en-US")} of <RollingNumber value={total} /> technology companies.
+            Showing {companies.length.toLocaleString("en-US")} of <RollingNumber value={total} /> loaded technology companies.
           </p>
         </div>
         <Select
@@ -98,7 +102,15 @@ export function GridView({
             ))}
       </div>
 
-      {companies.length === 0 && !loading && (
+      {companies.length === 0 && !loading && loadError && (
+        <EmptyState
+          icon={<BuildingIcon />}
+          title="Companies could not be loaded"
+          description="Check your connection and try again."
+          action={<Button onClick={onRetry}>Try again</Button>}
+        />
+      )}
+      {companies.length === 0 && !loading && !loadError && (
         <EmptyState
           icon={<BuildingIcon />}
           title="No companies match these filters"
@@ -252,7 +264,7 @@ export function JobsView({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {jobs.map((job) => {
               const company = companyFor(job);
-              const badge = WORKPLACE_BADGE[job.workplace_type] ?? WORKPLACE_BADGE.on_site;
+              const badge = job.workplace_type ? WORKPLACE_BADGE[job.workplace_type] ?? WORKPLACE_BADGE.on_site : WORKPLACE_BADGE.on_site;
               const careers = job.company_careers_url || company?.careers_url || company?.website;
               return (
                 <Card key={job.id} className="flex flex-col justify-between gap-5">

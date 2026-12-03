@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef } from "react";
 import { cn } from "@/lib/utils/cn";
 
-export type CardVariant = "default" | "raised" | "outline" | "glass";
+export type CardVariant = "default" | "raised" | "outline" | "glass" | "tray";
 export type CardPadding = "none" | "sm" | "md" | "lg";
 
 const variants: Record<CardVariant, string> = {
@@ -9,6 +9,7 @@ const variants: Record<CardVariant, string> = {
   raised: "border border-line bg-surface-2 elev-md",
   outline: "border border-line-strong bg-transparent",
   glass: "glass elev-md",
+  tray: "surface-tray p-1.5",
 };
 
 const paddings: Record<CardPadding, string> = {

@@ -34,10 +34,8 @@
   }
 }
 
-/* Off-screen list rows skip layout and paint, which keeps long lists cheap. */
-.ex-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 124px;
+.ex-row.is-map-highlighted:not([aria-current]) {
+  background: var(--surface-3);
 }
 
 /* Favorite heart: spring pop when saved (shared `pop` keyframes). */

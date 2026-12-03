@@ -2,37 +2,37 @@
 
 /* Static scales and motion primitives (always emitted so plain CSS and TS can read them). */
 @theme static {
-  /* Legacy cyan-* utilities stay on the sky palette. */
-  --color-cyan-400: #38bdf8;
-  --color-cyan-500: #0ea5e9;
-  --color-cyan-600: #0284c7;
-  --color-cyan-700: #0369a1;
+  /* Legacy cyan-* utilities harmonize with the Refined Sapphire Azure palette. */
+  --color-cyan-400: #60a5fa;
+  --color-cyan-500: #3b82f6;
+  --color-cyan-600: #2563eb;
+  --color-cyan-700: #1d4ed8;
 
-  /* Accent scale */
-  --color-accent-50: #f0f9ff;
-  --color-accent-100: #e0f2fe;
-  --color-accent-200: #bae6fd;
-  --color-accent-300: #7dd3fc;
-  --color-accent-400: #38bdf8;
-  --color-accent-500: #0ea5e9;
-  --color-accent-600: #0284c7;
-  --color-accent-700: #0369a1;
-  --color-accent-800: #075985;
-  --color-accent-900: #0c4a6e;
-  --color-accent-950: #082f49;
+  /* Accent scale (Refined Sapphire Azure) */
+  --color-accent-50: #eff6ff;
+  --color-accent-100: #dbeafe;
+  --color-accent-200: #bfdbfe;
+  --color-accent-300: #93c5fd;
+  --color-accent-400: #60a5fa;
+  --color-accent-500: #3b82f6;
+  --color-accent-600: #2563eb;
+  --color-accent-700: #1d4ed8;
+  --color-accent-800: #1e40af;
+  --color-accent-900: #1e3a8a;
+  --color-accent-950: #172554;
 
   /* Neutral scale */
-  --color-ink-50: #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
-  --color-ink-950: #020617;
+  --color-ink-50: #f7f5f0;
+  --color-ink-100: #efece4;
+  --color-ink-200: #e2dfd6;
+  --color-ink-300: #cbd2df;
+  --color-ink-400: #8f9bb3;
+  --color-ink-500: #64708a;
+  --color-ink-600: #47536b;
+  --color-ink-700: #2c374f;
+  --color-ink-800: #172033;
+  --color-ink-900: #111827;
+  --color-ink-950: #0b101b;
 
   /* Easing */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
@@ -91,32 +91,36 @@
   --z-tooltip: 1700;
 }
 
-/* Light theme (default). `.light` forces it inside a dark tree. */
+/* Light theme (Warm Atlas Paper). `.light` forces it inside a dark tree. */
 :root,
 .light {
   color-scheme: light;
 
-  /* Surfaces: 0 app background, 1 cards, 2 raised (menus, dialogs), 3 fills and wells */
-  --surface-0: #fafbfc;
+  /* Surfaces: 0 warm atlas paper, 1 crisp card, 2 raised menu/dialog, 3 warm stone well */
+  --surface-0: #f7f5f0;
   --surface-1: #ffffff;
   --surface-2: #ffffff;
-  --surface-3: #f2f4f7;
+  --surface-3: #efece4;
+  --surface-tray: #ebe7de;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-tertiary: #5d6b82;
+  --text-primary: #141923;
+  --text-secondary: #4a5568;
+  --text-tertiary: #667285;
 
-  --border: #e8ecf1;
-  --border-strong: #d6dce4;
-  --ring: #0284c7;
+  --border: rgb(20 25 35 / 0.09);
+  --border-strong: rgb(20 25 35 / 0.16);
+  --ring: #2563eb;
 
-  --accent: #0369a1;
-  --accent-hover: #075985;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(14 165 233 / 0.12);
-  --accent-text: #0369a1;
-  --accent-vivid: #0ea5e9;
-  --accent-strong: #0284c7;
+  --accent-soft: rgb(37 99 235 / 0.1);
+  --accent-text: #1d4ed8;
+  --accent-vivid: #3b82f6;
+  --accent-strong: #1e40af;
+
+  --signal-amber: #d97706;
+  --signal-amber-soft: rgb(217 119 6 / 0.12);
 
   --success: #047857;
   --success-soft: rgb(16 185 129 / 0.12);
@@ -126,17 +130,22 @@
   --danger-soft: rgb(239 68 68 / 0.1);
   --danger-solid: #dc2626;
   --danger-solid-hover: #b91c1c;
-  --info: #0369a1;
-  --info-soft: rgb(14 165 233 / 0.12);
+  --info: #1d4ed8;
+  --info-soft: rgb(37 99 235 / 0.1);
 
-  --overlay: rgb(15 23 42 / 0.45);
-  --glass: rgb(255 255 255 / 0.72);
-  --shimmer: rgb(255 255 255 / 0.7);
+  --overlay: rgb(8 14 26 / 0.48);
+  --glass: rgb(255 255 255 / 0.78);
+  --glass-rim: rgb(255 255 255 / 0.85);
+  --shimmer: rgb(255 255 255 / 0.75);
 
-  --elev-sm: 0 0 0 1px rgb(15 23 42 / 0.04), 0 1px 2px rgb(15 23 42 / 0.06);
-  --elev-md: 0 0 0 1px rgb(15 23 42 / 0.04), 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.05);
-  --elev-lg: 0 0 0 1px rgb(15 23 42 / 0.05), 0 18px 44px -10px rgb(15 23 42 / 0.22), 0 6px 14px -6px rgb(15 23 42 / 0.1);
-  --elev-glow: 0 0 0 1px rgb(14 165 233 / 0.3), 0 10px 32px -6px rgb(14 165 233 / 0.4);
+  --glaze-top: #3b82f6;
+  --glaze-bottom: #1d4ed8;
+  --glaze-ring: rgb(255 255 255 / 0.28);
+
+  --elev-sm: 0 0 0 1px rgb(20 25 35 / 0.05), 0 1px 2px rgb(20 25 35 / 0.06);
+  --elev-md: 0 0 0 1px rgb(20 25 35 / 0.05), 0 6px 18px -4px rgb(20 25 35 / 0.09), 0 2px 6px -2px rgb(20 25 35 / 0.05);
+  --elev-lg: 0 0 0 1px rgb(20 25 35 / 0.06), 0 22px 50px -12px rgb(20 25 35 / 0.2), 0 8px 18px -6px rgb(20 25 35 / 0.08);
+  --elev-glow: 0 0 0 1px rgb(59 130 246 / 0.34), 0 10px 28px -6px rgb(37 99 235 / 0.35);
 
   --leaf: #e8f5e9;
   --leaf-dark: #1b5e20;
@@ -146,33 +155,37 @@
   --yellow-soft: #fef9c3;
 }
 
-/* Dark theme: elevated surfaces get lighter, depth comes from rings and glow. */
+/* Dark theme (Refined Sapphire Azure): deep midnight navy-slate + warm alabaster ink + crisp sapphire. */
 html.dark,
 :root.dark,
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --surface-0: #090d16;
-  --surface-1: #0f172a;
-  --surface-2: #162033;
-  --surface-3: #1e293b;
+  --surface-0: #080e1a;
+  --surface-1: #0e1729;
+  --surface-2: #142038;
+  --surface-3: #1c2b47;
+  --surface-tray: #0b1220;
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #a3b1c6;
-  --text-tertiary: #8a99b0;
+  --text-primary: #f6f4ef;
+  --text-secondary: #a6b2c7;
+  --text-tertiary: #7d8ca6;
 
-  --border: #1e293b;
-  --border-strong: #334155;
-  --ring: #38bdf8;
+  --border: rgb(246 244 239 / 0.08);
+  --border-strong: rgb(246 244 239 / 0.16);
+  --ring: #60a5fa;
 
-  --accent: #38bdf8;
-  --accent-hover: #7dd3fc;
-  --accent-fg: #04283a;
-  --accent-soft: rgb(56 189 248 / 0.14);
-  --accent-text: #7dd3fc;
-  --accent-vivid: #22d3ee;
-  --accent-strong: #0ea5e9;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(59 130 246 / 0.16);
+  --accent-text: #93c5fd;
+  --accent-vivid: #60a5fa;
+  --accent-strong: #2563eb;
+
+  --signal-amber: #fbbf24;
+  --signal-amber-soft: rgb(251 191 36 / 0.14);
 
   --success: #34d399;
   --success-soft: rgb(52 211 153 / 0.14);
@@ -182,17 +195,22 @@ html.dark,
   --danger-soft: rgb(248 113 113 / 0.14);
   --danger-solid: #dc2626;
   --danger-solid-hover: #b91c1c;
-  --info: #7dd3fc;
-  --info-soft: rgb(56 189 248 / 0.14);
+  --info: #93c5fd;
+  --info-soft: rgb(59 130 246 / 0.16);
 
-  --overlay: rgb(2 6 15 / 0.66);
-  --glass: rgb(15 23 42 / 0.72);
-  --shimmer: rgb(255 255 255 / 0.06);
+  --overlay: rgb(4 7 15 / 0.7);
+  --glass: rgb(11 18 32 / 0.8);
+  --glass-rim: rgb(246 244 239 / 0.1);
+  --shimmer: rgb(246 244 239 / 0.06);
 
-  --elev-sm: inset 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
-  --elev-md: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 6px 16px -4px rgb(0 0 0 / 0.5);
-  --elev-lg: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 56px -12px rgb(0 0 0 / 0.65);
-  --elev-glow: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 0 1px rgb(56 189 248 / 0.35), 0 0 36px -4px rgb(56 189 248 / 0.4);
+  --glaze-top: #60a5fa;
+  --glaze-bottom: #2563eb;
+  --glaze-ring: rgb(255 255 255 / 0.3);
+
+  --elev-sm: inset 0 1px 0 0 rgb(246 244 239 / 0.06), 0 0 0 1px rgb(246 244 239 / 0.05), 0 2px 4px rgb(0 0 0 / 0.45);
+  --elev-md: inset 0 1px 0 0 rgb(246 244 239 / 0.08), 0 0 0 1px rgb(246 244 239 / 0.06), 0 10px 24px -6px rgb(0 0 0 / 0.55);
+  --elev-lg: inset 0 1px 0 0 rgb(246 244 239 / 0.09), 0 0 0 1px rgb(246 244 239 / 0.07), 0 26px 60px -14px rgb(0 0 0 / 0.72);
+  --elev-glow: inset 0 1px 0 0 rgb(255 255 255 / 0.25), 0 0 0 1px rgb(96 165 250 / 0.35), 0 0 28px -6px rgb(59 130 246 / 0.38);
 
   --leaf: #064e3b;
   --leaf-dark: #34d399;
@@ -226,15 +244,19 @@ html.dark,
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-body);
-  --font-mono: var(--font-geist-mono);
+  --font-mono: var(--font-mono-code), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-serif: var(--font-display);
   --font-display: var(--font-display);
 
-  /* Surfaces: bg-surface-0..3 */
+  /* Surfaces: bg-surface-0..3 + tray */
   --color-surface-0: var(--surface-0);
   --color-surface-1: var(--surface-1);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
+  --color-surface-tray: var(--surface-tray);
+
+  --color-signal-amber: var(--signal-amber);
+  --color-signal-amber-soft: var(--signal-amber-soft);
 
   /* Text: text-fg, text-fg-muted, text-fg-subtle */
   --color-fg: var(--text-primary);
@@ -323,9 +345,30 @@ html.dark,
 
 @utility glass {
   background: var(--glass);
-  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
-  backdrop-filter: blur(var(--blur-glass)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.45);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.45);
   border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 0 var(--glass-rim);
+}
+
+/* Double-bezel physical tray container: wrap an elevated surface-1/2 card inside for tactile depth. */
+@utility surface-tray {
+  background: var(--surface-tray);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.04);
+}
+
+/* Tactile specular glaze for primary pills and CTAs. */
+@utility surface-glaze {
+  background-image: linear-gradient(180deg, var(--glaze-top) 0%, var(--glaze-bottom) 100%);
+  box-shadow:
+    inset 0 1px 0 0 var(--glaze-ring),
+    0 1px 2px rgb(0 0 0 / 0.2),
+    0 6px 18px -6px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Route entrance for browsers without the View Transitions API; see app/template.tsx. */
@@ -413,14 +456,26 @@ body:has(.ds-dialog[open], .ds-sheet[open]) {
   overflow: hidden;
 }
 
-/* Theme switch: View Transitions crossfade, with a class-based fallback. */
-html.theme-vt::view-transition-group(root) {
-  animation-duration: 300ms;
-  animation-timing-function: var(--ease-standard);
+/* Theme switch: radial View Transitions wave expanding from toggle origin, with class-based fallback. */
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--theme-r, 150vmax) at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
 }
 html.theme-vt::view-transition-old(root),
 html.theme-vt::view-transition-new(root) {
+  animation: none;
   mix-blend-mode: normal;
+}
+html.theme-vt::view-transition-old(root) {
+  z-index: 1;
+}
+html.theme-vt::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-reveal 460ms var(--ease-emphasized) both;
 }
 html.theme-fallback *,
 html.theme-fallback *::before,
@@ -457,6 +512,27 @@ html.theme-fallback *::after {
 }
 @keyframes fade-up {
   from { opacity: 0; transform: translateY(var(--motion-distance)); }
+}
+@keyframes blur-in {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translate3d(0, var(--motion-distance), 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+.motion-blur-in {
+  animation: blur-in var(--dur-base) var(--ease-emphasized) backwards;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger));
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion-blur-in {
+    animation: fade-in var(--dur-fast) var(--ease-standard) backwards;
+  }
 }
 @keyframes scale-in {
   from { opacity: 0; transform: translateY(var(--motion-distance)) scale(var(--motion-scale-from)); }

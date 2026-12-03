@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { memo } from "react";
 import { CompanyBrandAvatar } from "@/components/company-brand-avatar";
 import type { CompanyDetail } from "@/components/company-detail-drawer";
 import { Badge, Card, Skeleton } from "@/components/ui";
-import { ArrowUpRightIcon, BuildingIcon, MapPinIcon, UsersIcon } from "@/components/ui/icons";
+import { ArrowUpRightIcon, MapPinIcon, UsersIcon } from "@/components/ui/icons";
 import { HeartButton } from "@/components/explorer/heart-button";
 import { cn } from "@/lib/utils/cn";
 
@@ -18,9 +19,10 @@ type CardProps = {
   onOpenProfile?: () => void;
 };
 
-type ListCardProps = CardProps & {
+type ListCardProps = Omit<CardProps, "onToggleSave" | "onSelect"> & {
   selected: boolean;
-  highlighted: boolean;
+  onToggleSave: (id: string) => void;
+  onSelect: (company: CompanyDetail) => void;
   onHover: (id: string | null) => void;
 };
 
@@ -28,13 +30,12 @@ const roleLabel = (count: number) => `${count.toLocaleString("en-US")} ${count =
 const typeLabel = (company: CompanyDetail) => (company.company_type || "tech").replace(/_/g, " ");
 
 /** Compact row for the list pane. Content reflows with the pane width through container queries. */
-export function CompanyListCard({
+export const CompanyListCard = memo(function CompanyListCard({
   company,
   jobCount,
   hubName,
   saved,
   selected,
-  highlighted,
   onToggleSave,
   onSelect,
   onHover,
@@ -46,12 +47,23 @@ export function CompanyListCard({
     <article
       data-listing-id={company.id}
       aria-current={selected || undefined}
+      tabIndex={0}
       onMouseEnter={() => onHover(company.id)}
       onMouseLeave={() => onHover(null)}
-      onClick={onSelect}
+      onFocus={() => onHover(company.id)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onHover(null);
+      }}
+      onClick={() => onSelect(company)}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          onSelect(company);
+        }
+      }}
       className={cn(
-        "ex-row @container group relative scroll-mt-16 cursor-pointer border-b border-line px-4 py-3.5 transition-colors duration-200",
-        selected ? "bg-accent-soft" : highlighted ? "bg-surface-3" : "hover:bg-surface-3/60",
+        "ex-row focus-ring @container group relative scroll-mt-16 cursor-pointer border-b border-line px-4 py-3.5 transition-colors duration-200",
+        selected ? "bg-accent-soft" : "hover:bg-surface-3/60",
       )}
     >
       <span
@@ -81,27 +93,32 @@ export function CompanyListCard({
               >
                 <ArrowUpRightIcon className="size-4" />
               </Link>
-              <HeartButton saved={saved} onToggle={onToggleSave} label={company.title} />
+              <HeartButton saved={saved} onToggle={() => onToggleSave(company.id)} label={company.title} />
             </div>
           </div>
-          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-fg-muted">
+          <p className="mt-0.5 flex items-center gap-1.5 truncate text-[13px] text-fg-muted">
             <MapPinIcon className="size-3.5 shrink-0 text-fg-subtle" />
             <span className="truncate">{location}</span>
+            <span aria-hidden="true" className="text-fg-subtle/60">·</span>
+            <span className="shrink-0 capitalize text-fg-subtle">{typeLabel(company)}</span>
+            {company.funding_stage && (
+              <>
+                <span aria-hidden="true" className="text-fg-subtle/60">·</span>
+                <span className="shrink-0 text-fg-subtle">{company.funding_stage}</span>
+              </>
+            )}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             {jobCount > 0 && (
-              <Badge variant="success" size="sm" dot>
+              <Badge variant="success" size="sm" dot className="tabular font-mono text-[11px]">
                 {roleLabel(jobCount)}
               </Badge>
             )}
-            <Badge size="sm" className="capitalize" icon={<BuildingIcon className="size-3" />}>
-              {typeLabel(company)}
-            </Badge>
-            {company.funding_stage && <Badge size="sm">{company.funding_stage}</Badge>}
             {company.employee_range && (
-              <Badge size="sm" icon={<UsersIcon className="size-3" />}>
+              <span className="inline-flex items-center gap-1 text-xs tabular text-fg-subtle">
+                <UsersIcon className="size-3" />
                 {company.employee_range}
-              </Badge>
+              </span>
             )}
           </div>
           {company.short_description && (
@@ -113,7 +130,7 @@ export function CompanyListCard({
       </div>
     </article>
   );
-}
+});
 
 const COVERS = [
   "from-accent-100 to-accent-50 dark:from-accent-900/60 dark:to-accent-950",

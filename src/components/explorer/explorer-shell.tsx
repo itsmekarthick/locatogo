@@ -154,6 +154,13 @@ export function ExplorerShell({ list, map, mapOverlay, peek, snap, onSnapChange,
 
   return (
     <div ref={shellRef} className="group/shell relative flex h-full w-full overflow-hidden bg-surface-0 data-[resizing=true]:select-none">
+      {/* Full-bleed edge-to-edge map canvas */}
+      <div className="absolute inset-0 z-0">
+        {map}
+        {mapOverlay}
+      </div>
+
+      {/* Collapsible floating glass directory drawer on desktop, bottom sheet on mobile */}
       <section
         ref={listRef}
         data-snap={snap}
@@ -162,7 +169,7 @@ export function ExplorerShell({ list, map, mapOverlay, peek, snap, onSnapChange,
           "ex-sheet flex min-h-0 flex-col bg-surface-1",
           "max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:z-20 max-md:rounded-t-3xl max-md:border max-md:border-b-0 max-md:border-line max-md:elev-lg",
           "md:max-lg:absolute md:max-lg:inset-0 md:max-lg:z-10",
-          "lg:relative lg:w-[var(--list-w,26.25rem)] lg:shrink-0",
+          "lg:absolute lg:inset-y-3 lg:left-3 lg:z-20 lg:w-[var(--list-w,25.5rem)] lg:overflow-hidden lg:rounded-2xl lg:border lg:border-line lg:bg-[var(--glass)] lg:backdrop-blur-xl lg:backdrop-saturate-150 lg:elev-lg",
           pane === "map" && "md:max-lg:hidden",
           !listOpen && "lg:hidden",
         )}
@@ -191,14 +198,15 @@ export function ExplorerShell({ list, map, mapOverlay, peek, snap, onSnapChange,
           aria-label="Resize list"
           aria-valuemin={MIN_W}
           aria-valuemax={MAX_W}
-          aria-valuenow={420}
+          aria-valuenow={408}
           tabIndex={0}
           onPointerDown={onDividerDown}
           onPointerMove={onDividerMove}
           onPointerUp={onDividerUp}
           onPointerCancel={onDividerUp}
           onKeyDown={onDividerKey}
-          className="group/divider focus-ring relative z-30 hidden w-0 shrink-0 cursor-col-resize touch-none lg:block"
+          style={{ left: "calc(var(--list-w, 25.5rem) + 0.75rem)" }}
+          className="group/divider focus-ring absolute inset-y-3 z-30 hidden w-0 cursor-col-resize touch-none lg:block"
         >
           <span aria-hidden="true" className="absolute inset-y-0 -left-2 w-4" />
           <span
@@ -207,11 +215,6 @@ export function ExplorerShell({ list, map, mapOverlay, peek, snap, onSnapChange,
           />
         </div>
       )}
-
-      <div className="max-lg:absolute max-lg:inset-0 lg:relative lg:h-full lg:min-w-0 lg:flex-1">
-        {map}
-        {mapOverlay}
-      </div>
 
       <div
         data-snap={snap}

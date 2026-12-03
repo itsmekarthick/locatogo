@@ -16,11 +16,12 @@ import type { PlaceListing } from "@/components/modern-directory-explorer";
 import { MapErrorBoundary } from "@/components/map-error-boundary";
 import { TechAtlasSearch } from "@/components/tech-atlas-search";
 import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
+import { indexJobsByListing, restorePreloadedJob } from "@/lib/jobs/preloaded";
 import { MapCanvasSkeleton } from "@/components/tech-atlas-skeleton";
 import { Badge, Button, Chip, EmptyState } from "@/components/ui";
 import { BuildingIcon, PanelLeftIcon, SlidersIcon, XIcon } from "@/components/ui/icons";
 import { IconButton } from "@/components/ui/icon-button";
-import { CompanyListCard, CompanyRowSkeleton } from "@/components/explorer/company-card";
+import { CompanyRowSkeleton } from "@/components/explorer/company-card";
 import { ExplorerHeader, MobileDock } from "@/components/explorer/explorer-header";
 import { ExplorerShell, type Pane, type Snap } from "@/components/explorer/explorer-shell";
 import {
@@ -32,7 +33,7 @@ import {
   type Filters,
 } from "@/components/explorer/filters";
 import { ListPane } from "@/components/explorer/list-pane";
-import { LoadMore } from "@/components/explorer/load-more";
+import { VirtualCompanyList } from "@/components/explorer/virtual-company-list";
 import { PeekCard } from "@/components/explorer/peek-card";
 import { RollingNumber } from "@/components/explorer/rolling-number";
 import { useFavorites } from "@/components/explorer/use-favorites";
@@ -69,11 +70,22 @@ import {
   TECH_SECTORS,
   matchesHub,
 } from "@/lib/constants/tech-hubs";
+import { HUB_CORRIDORS, type TechCorridor } from "@/lib/constants/tech-corridors";
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export function GlobalTechExplorer({
   initialCompanies,
   initialJobs = [],
-  totalDatabaseCompanies = 19095,
+  totalDatabaseCompanies = null,
   currentHub = "bengaluru",
   initialType = "all",
   initialSearchQuery = "",
@@ -82,7 +94,7 @@ export function GlobalTechExplorer({
 }: {
   initialCompanies: CompanyDetail[];
   initialJobs?: UnifiedJob[];
-  totalDatabaseCompanies?: number;
+  totalDatabaseCompanies?: number | null;
   currentHub?: string;
   initialType?: string;
   initialSearchQuery?: string;
@@ -94,6 +106,10 @@ export function GlobalTechExplorer({
   );
   const [selectedCountry, setSelectedCountry] = useState<string>("ALL");
   const [companies, setCompanies] = useState<CompanyDetail[]>(initialCompanies);
+  const [initialLoadState, setInitialLoadState] = useState<"loading" | "ready" | "error">(
+    initialCompanies.length > 0 ? "ready" : "loading",
+  );
+  const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const deferredQuery = useDeferredValue(searchQuery);
   const [isHubLoading, setIsHubLoading] = useState(false);
@@ -108,10 +124,14 @@ export function GlobalTechExplorer({
 
   // Split-Screen Map Workbench States
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
-  const [hoveredCompanyId, setHoveredCompanyId] = useState<string | null>(null);
   const [sidebarSort, setSidebarSort] = useState<"jobs" | "name" | "stage">("jobs");
-  const [sidebarPage, setSidebarPage] = useState<number>(1);
-  const SIDEBAR_PAGE_SIZE = 40;
+  const explorerRef = useRef<HTMLDivElement>(null);
+  const listScrollerRef = useRef<HTMLDivElement | null>(null);
+  const highlightedRowRef = useRef<HTMLElement | null>(null);
+  const highlightedPinRef = useRef<{ pin: HTMLElement; marker: HTMLElement | null; zIndex: string } | null>(null);
+  const hubFetchRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => hubFetchRef.current?.abort(), []);
 
   // User GPS & Geolocation States
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -122,6 +142,13 @@ export function GlobalTechExplorer({
     text: string;
     type: "info" | "success" | "warning";
   } | null>(null);
+
+  // Spatial delights: Interactive Tech Corridors & Commute Radius Ring
+  const [hoveredCorridorId, setHoveredCorridorId] = useState<string | null>(null);
+  const [activeCorridorId, setActiveCorridorId] = useState<string | null>(null);
+  const [commuteRadiusKm, setCommuteRadiusKm] = useState<5 | 10 | null>(null);
+  const [homePin, setHomePin] = useState<{ lat: number; lng: number } | null>(null);
+  const [isDroppingHomePin, setIsDroppingHomePin] = useState<boolean>(false);
 
   // Guard flags to ensure GPS only auto-navigates at initial load and respects user country/city switches
   const hasUserManuallyNavigatedRef = useRef<boolean>(false);
@@ -141,10 +168,10 @@ export function GlobalTechExplorer({
   const [jobPage, setJobPage] = useState(1);
   const JOB_PAGE_SIZE = 12;
 
-  // Reset grid & sidebar pages when company filters change
+  // Reset the list position when company filters change.
   useEffect(() => {
     setGridPage(1);
-    setSidebarPage(1);
+    listScrollerRef.current?.scrollTo({ top: 0 });
   }, [searchQuery, hiringOnly, selectedType, selectedStage, jobFilters, selectedTechStack, selectedHub]);
 
   // Request GPS permission and center map on user's nearest tech hub & coordinates
@@ -220,8 +247,11 @@ export function GlobalTechExplorer({
           });
 
           // Fetch hub companies on-demand if needed
-          fetch(`/api/tech-atlas/companies?hub=${closest.id}&limit=2500`)
-            .then((res) => res.json())
+          fetch(`/api/tech-atlas/companies?hub=${encodeURIComponent(closest.id)}&country=${encodeURIComponent(closest.countryCode)}&limit=1000`)
+            .then((res) => {
+              if (!res.ok) throw new Error(`Company request failed (${res.status})`);
+              return res.json();
+            })
             .then((data) => {
               if (data.companies && data.companies.length > 0) {
                 const hubResults: CompanyDetail[] = data.companies.map((l: any) => ({
@@ -242,6 +272,7 @@ export function GlobalTechExplorer({
                   tech_stack: l.tech_stack || [],
                   founded_year: l.founded_year,
                   active_jobs_count: l.active_jobs_count || 0,
+                  country_code: l.country_code,
                   jobs: [],
                 }));
 
@@ -252,7 +283,7 @@ export function GlobalTechExplorer({
                 });
               }
             })
-            .catch(() => {});
+            .catch((error) => console.error("Could not load companies for the nearest hub:", error));
         }
 
         // Trigger map animation to fly to user coordinates
@@ -296,21 +327,24 @@ export function GlobalTechExplorer({
   const [selectedCompany, setSelectedCompany] = useState<CompanyDetail | null>(null);
   const [mobilePeekCompany, setMobilePeekCompany] = useState<CompanyDetail | null>(null);
   const [isSearchingServer, setIsSearchingServer] = useState(false);
+  const [serverSearchFailed, setServerSearchFailed] = useState(false);
 
   // Fetch initial batch only if not preloaded via SSR
   useEffect(() => {
     if (companies.length > 0) return;
-    let isCancelled = false;
+    const controller = new AbortController();
 
     async function loadInitial() {
       try {
-        const res = await fetch(`/api/tech-atlas/companies?page=0&limit=500`);
-        if (!res.ok || isCancelled) return;
+        const res = await fetch(`/api/tech-atlas/companies?page=0&limit=500`, { signal: controller.signal });
+        if (!res.ok) throw new Error(`Company request failed (${res.status})`);
         const data = await res.json();
-        const newBatch: CompanyDetail[] = (data.companies || []).map((l: any) => ({
+        if (!Array.isArray(data.companies)) throw new Error("Company request returned an invalid response.");
+        const newBatch: CompanyDetail[] = data.companies.map((l: any) => ({
           id: l.id,
           title: l.title,
           slug: l.slug,
+          address_line_1: l.address_line_1,
           locality: l.locality,
           city: l.city,
           latitude: l.latitude,
@@ -320,81 +354,104 @@ export function GlobalTechExplorer({
           company_type: l.company_type || "product_saas",
           funding_stage: l.funding_stage || "Product",
           active_jobs_count: l.active_jobs_count || 0,
+          country_code: l.country_code,
           jobs: [],
         }));
-        if (!isCancelled) {
+        if (!controller.signal.aborted) {
           setCompanies(newBatch);
+          setInitialLoadState("ready");
         }
-      } catch {
-        // graceful fallback
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error("Could not load initial companies:", error);
+        setInitialLoadState("error");
+        setLocationBanner({ text: "Companies could not be loaded. Please try again.", type: "warning" });
       }
     }
 
     loadInitial();
 
     return () => {
-      isCancelled = true;
+      controller.abort();
     };
-  }, [companies.length]);
+  }, [companies.length, initialLoadAttempt]);
+
+  const retryInitialLoad = useCallback(() => {
+    setInitialLoadState("loading");
+    setInitialLoadAttempt((attempt) => attempt + 1);
+    setLocationBanner(null);
+  }, []);
 
   // Server-side keyword search debounce
   useEffect(() => {
     if (!searchQuery.trim() || searchQuery.length < 2) return;
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsSearchingServer(true);
+      setServerSearchFailed(false);
       try {
-        const res = await fetch(`/api/tech-atlas/companies?q=${encodeURIComponent(searchQuery.trim())}&limit=200`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.companies && data.companies.length > 0) {
-            const serverResults: CompanyDetail[] = data.companies.map((l: any) => ({
-              id: l.id,
-              title: l.title,
-              slug: l.slug,
-              short_description: l.short_description,
-              address_line_1: l.address_line_1,
-              locality: l.locality,
-              city: l.city,
-              latitude: l.latitude,
-              longitude: l.longitude,
-              website: l.website,
-              careers_url: l.careers_url,
-              company_type: l.company_type || "product_saas",
-              funding_stage: l.funding_stage || "Product",
-              employee_range: l.employee_range,
-              tech_stack: l.tech_stack || [],
-              founded_year: l.founded_year,
-              active_jobs_count: l.active_jobs_count || 0,
-              jobs: [],
-            }));
+        const res = await fetch(`/api/tech-atlas/companies?q=${encodeURIComponent(searchQuery.trim())}&limit=200`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`Company search failed (${res.status})`);
+        const data = await res.json();
+        if (!Array.isArray(data.companies)) throw new Error("Company search returned an invalid response.");
+        if (!controller.signal.aborted && data.companies.length > 0) {
+          const serverResults: CompanyDetail[] = data.companies.map((l: any) => ({
+            id: l.id,
+            title: l.title,
+            slug: l.slug,
+            short_description: l.short_description,
+            address_line_1: l.address_line_1,
+            locality: l.locality,
+            city: l.city,
+            latitude: l.latitude,
+            longitude: l.longitude,
+            website: l.website,
+            careers_url: l.careers_url,
+            company_type: l.company_type || "product_saas",
+            funding_stage: l.funding_stage || "Product",
+            employee_range: l.employee_range,
+            tech_stack: l.tech_stack || [],
+            founded_year: l.founded_year,
+            active_jobs_count: l.active_jobs_count || 0,
+            country_code: l.country_code,
+            jobs: [],
+          }));
 
-            setCompanies((prev) => {
-              const serverMap = new Map(serverResults.map((c) => [c.id, c]));
-              const updatedExisting = prev.map((c) => {
-                const item = serverMap.get(c.id);
-                if (!item) return c;
-                return {
-                  ...item,
-                  ...c,
-                  jobs: c.jobs && c.jobs.length > 0 ? c.jobs : item.jobs,
-                  active_jobs_count: c.active_jobs_count !== undefined ? c.active_jobs_count : item.active_jobs_count,
-                };
-              });
-              const existingIds = new Set(prev.map((c) => c.id));
-              const uniqueNew = serverResults.filter((c) => !existingIds.has(c.id));
-              return [...uniqueNew, ...updatedExisting];
+          setCompanies((prev) => {
+            const serverMap = new Map(serverResults.map((c) => [c.id, c]));
+            const updatedExisting = prev.map((c) => {
+              const item = serverMap.get(c.id);
+              if (!item) return c;
+              return {
+                ...item,
+                ...c,
+                jobs: c.jobs && c.jobs.length > 0 ? c.jobs : item.jobs,
+                active_jobs_count: c.active_jobs_count !== undefined ? c.active_jobs_count : item.active_jobs_count,
+              };
             });
-          }
+            const existingIds = new Set(prev.map((c) => c.id));
+            const uniqueNew = serverResults.filter((c) => !existingIds.has(c.id));
+            return [...uniqueNew, ...updatedExisting];
+          });
         }
-      } catch {
-        // Fallback to client-side filtering
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Could not search companies:", error);
+          setServerSearchFailed(true);
+        }
       } finally {
-        setIsSearchingServer(false);
+        if (!controller.signal.aborted) setIsSearchingServer(false);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      setIsSearchingServer(false);
+    };
   }, [searchQuery]);
 
   // Unified Jobs Collection
@@ -420,6 +477,16 @@ export function GlobalTechExplorer({
     return list;
   }, [initialJobs, companies]);
 
+  const companiesWithPreloadedJobs = useMemo(() => {
+    const jobsByListing = indexJobsByListing(allJobs);
+    return companies.map((company) => {
+      const jobs = jobsByListing.get(company.id);
+      return jobs?.length && !company.jobs?.length
+        ? { ...company, jobs: jobs.map(restorePreloadedJob) }
+        : company;
+    });
+  }, [allJobs, companies]);
+
   // Filter Jobs by Hub and criteria
   const filteredJobs = useMemo(() => {
     return allJobs.filter((job) => {
@@ -436,7 +503,7 @@ export function GlobalTechExplorer({
       }
 
       if (jobFilters.levels.length > 0 && !jobFilters.levels.includes(job.role_level ?? "")) return false;
-      if (jobFilters.workModes.length > 0 && !jobFilters.workModes.includes(job.workplace_type)) return false;
+      if (jobFilters.workModes.length > 0 && (!job.workplace_type || !jobFilters.workModes.includes(job.workplace_type))) return false;
       if (jobFilters.categories.length > 0 && !jobFilters.categories.includes(job.role_category ?? "")) return false;
       if (jobFilters.freshers && !job.is_fresher) return false;
 
@@ -584,7 +651,7 @@ export function GlobalTechExplorer({
 
   // Filter companies based on tech hub, search, hiring toggle, and stage
   const filteredCompanies = useMemo(() => {
-    return companies.filter((c) => {
+    return companiesWithPreloadedJobs.filter((c) => {
       // 0. Tech Hub Filter
       if (!matchesHub(c, selectedHub)) {
         return false;
@@ -635,7 +702,7 @@ export function GlobalTechExplorer({
 
       return true;
     });
-  }, [companies, selectedHub, hiringOnly, selectedType, selectedStage, selectedTechStack, deferredQuery, getCompanyJobCount, facetGate, companyCounts]);
+  }, [companiesWithPreloadedJobs, selectedHub, hiringOnly, selectedType, selectedStage, selectedTechStack, deferredQuery, getCompanyJobCount, facetGate, companyCounts]);
 
   const paginatedCompanies = useMemo(() => {
     const start = (gridPage - 1) * GRID_PAGE_SIZE;
@@ -671,10 +738,6 @@ export function GlobalTechExplorer({
     return list;
   }, [filteredCompanies, sidebarSort, getCompanyJobCount]);
 
-  const sidebarVisibleCompanies = useMemo(() => {
-    return sidebarSortedCompanies.slice(0, sidebarPage * SIDEBAR_PAGE_SIZE);
-  }, [sidebarSortedCompanies, sidebarPage, SIDEBAR_PAGE_SIZE]);
-
   const totalOpenings = useMemo(() => {
     // Return the accurate DB sum from our companies
     return filteredCompanies.reduce(
@@ -703,6 +766,53 @@ export function GlobalTechExplorer({
       }));
   }, [filteredCompanies, getCompanyJobCount]);
 
+  // Spatial delights: Tech corridors for active hub + live stats
+  const hubCorridors = useMemo(() => HUB_CORRIDORS[selectedHub.id] ?? [], [selectedHub.id]);
+
+  const corridorStats = useMemo(() => {
+    const map = new Map<string, { companies: number; roles: number }>();
+    for (const corridor of hubCorridors) {
+      let companiesCount = 0;
+      let rolesCount = 0;
+      for (const c of filteredCompanies) {
+        const hasCoords = typeof c.latitude === "number" && typeof c.longitude === "number";
+        const withinGeo = hasCoords && haversineKm(corridor.lat, corridor.lng, c.latitude!, c.longitude!) <= corridor.radiusKm * 1.2;
+        const localityLower = (c.locality || "").toLowerCase();
+        const matchesKeyword = corridor.keywords.some((kw) => localityLower.includes(kw));
+        if (withinGeo || matchesKeyword) {
+          companiesCount += 1;
+          rolesCount += getCompanyJobCount(c);
+        }
+      }
+      map.set(corridor.id, { companies: companiesCount, roles: rolesCount });
+    }
+    return map;
+  }, [hubCorridors, filteredCompanies, getCompanyJobCount]);
+
+  const highlightedCorridor: TechCorridor | null = useMemo(
+    () => (hoveredCorridorId ? hubCorridors.find((c) => c.id === hoveredCorridorId) ?? null : null),
+    [hoveredCorridorId, hubCorridors]
+  );
+
+  const focusedCorridor: TechCorridor | null = useMemo(
+    () => (activeCorridorId ? hubCorridors.find((c) => c.id === activeCorridorId) ?? null : null),
+    [activeCorridorId, hubCorridors]
+  );
+
+  const effectiveCommuteOrigin = useMemo(() => {
+    if (!commuteRadiusKm) return null;
+    if (homePin) return homePin;
+    if (userLocation) return userLocation;
+    return { lat: selectedHub.lat, lng: selectedHub.lng };
+  }, [commuteRadiusKm, homePin, userLocation, selectedHub.lat, selectedHub.lng]);
+
+  const inCommuteCount = useMemo(() => {
+    if (!effectiveCommuteOrigin || !commuteRadiusKm) return 0;
+    return locatedListings.filter(
+      (p) => haversineKm(effectiveCommuteOrigin.lat, effectiveCommuteOrigin.lng, p.latitude, p.longitude) <= commuteRadiusKm
+    ).length;
+  }, [effectiveCommuteOrigin, commuteRadiusKm, locatedListings]);
+
   const handleSelectCompanyWithHub = (comp: CompanyDetail, targetHub?: TechHub) => {
     if (targetHub && targetHub.id !== selectedHub.id) {
       handleSelectHub(targetHub);
@@ -726,18 +836,22 @@ export function GlobalTechExplorer({
   };
 
   const handleSelectHub = (hubOption: any) => {
+    hubFetchRef.current?.abort();
+    hubFetchRef.current = null;
+    setIsHubLoading(false);
     hasUserManuallyNavigatedRef.current = true;
     const hub = GLOBAL_TECH_HUBS.find((h) => h.id === hubOption.id) || hubOption;
     setSelectedHub(hub);
+    setHoveredCorridorId(null);
+    setActiveCorridorId(null);
+    setIsDroppingHomePin(false);
     if (hub.countryCode && selectedCountry !== "ALL" && selectedCountry !== hub.countryCode) {
       setSelectedCountry(hub.countryCode);
     }
     setHubNavTrigger((prev) => prev + 1);
     setSelectedCompany(null);
-    setHoveredCompanyId(null);
     setSearchQuery("");
     setGridPage(1);
-    setSidebarPage(1);
     setJobPage(1);
     setLocationBanner(null);
 
@@ -751,14 +865,22 @@ export function GlobalTechExplorer({
       window.history.replaceState({}, "", url.toString());
     }
 
-    // Dynamic on-demand hydration for selected hub if not yet fully in memory
+    // Load one additional page for hubs with few companies already in memory.
     const loadedForHub = companies.filter((c) => matchesHub(c, hub)).length;
     if (loadedForHub < 200) {
+      const controller = new AbortController();
+      hubFetchRef.current = controller;
       setIsHubLoading(true);
-      fetch(`/api/tech-atlas/companies?hub=${hub.id}&limit=2500`)
-        .then((res) => res.json())
+      fetch(`/api/tech-atlas/companies?hub=${encodeURIComponent(hub.id)}&country=${encodeURIComponent(hub.countryCode)}&limit=1000`, {
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error(`Company request failed (${res.status})`);
+          return res.json();
+        })
         .then((data) => {
-          if (data.companies && data.companies.length > 0) {
+          if (!Array.isArray(data.companies)) throw new Error("Hub request returned an invalid response.");
+          if (!controller.signal.aborted && data.companies.length > 0) {
             const hubResults: CompanyDetail[] = data.companies.map((l: any) => ({
               id: l.id,
               title: l.title,
@@ -777,6 +899,7 @@ export function GlobalTechExplorer({
               tech_stack: l.tech_stack || [],
               founded_year: l.founded_year,
               active_jobs_count: l.active_jobs_count || 0,
+              country_code: l.country_code,
               jobs: [],
             }));
 
@@ -788,6 +911,7 @@ export function GlobalTechExplorer({
                 return {
                   ...c,
                   ...item,
+                  jobs: c.jobs,
                   active_jobs_count: Math.max(c.active_jobs_count || 0, item.active_jobs_count || 0),
                 };
               });
@@ -797,14 +921,22 @@ export function GlobalTechExplorer({
             });
           }
         })
-        .catch(() => {})
-        .finally(() => setIsHubLoading(false));
+        .catch((error) => {
+          if (controller.signal.aborted) return;
+          console.error("Could not load companies for the selected hub:", error);
+          setLocationBanner({ text: "Some companies could not be loaded. Try selecting the hub again.", type: "warning" });
+        })
+        .finally(() => {
+          if (hubFetchRef.current === controller) {
+            hubFetchRef.current = null;
+            setIsHubLoading(false);
+          }
+        });
     }
   };
 
   const layout = useLayoutMode();
   const favorites = useFavorites();
-  const listScrollerRef = useRef<HTMLDivElement | null>(null);
   const setListScroller = useCallback((node: HTMLDivElement | null) => {
     listScrollerRef.current = node;
   }, []);
@@ -829,7 +961,7 @@ export function GlobalTechExplorer({
     setJob: setJobFilters,
   };
   const applied = appliedFilters(filters, filterActions, TECH_SECTORS);
-  const isLoading = isSearchingServer || isHubLoading || companies.length === 0 || (facetGate && !facetsReady && companyCounts.size === 0);
+  const isLoading = isSearchingServer || isHubLoading || (companies.length === 0 && initialLoadState === "loading") || (facetGate && !facetsReady && companyCounts.size === 0);
 
   // Per-sector counts for the active hub, shown on the sector chips.
   const sectorCounts = useMemo(() => {
@@ -845,42 +977,45 @@ export function GlobalTechExplorer({
 
   const bottomInset = layout === "mobile" ? (snap === "half" ? Math.round(window.innerHeight * 0.4) : snap === "peek" ? 112 : 0) : 0;
 
-  const handleSelectCompany = (comp: CompanyDetail) => {
+  const handleSelectCompany = useCallback((comp: CompanyDetail) => {
     setSelectedCompany(comp);
     setMobilePeekCompany(null);
-  };
+  }, []);
 
-  const handlePinHover = (id: string | null) => {
-    setHoveredCompanyId(id);
-    if (!id) return;
-    const scrollToCard = () => {
-      const card = document.querySelector(`[data-listing-id="${CSS.escape(id)}"]`);
-      const scroller = listScrollerRef.current;
-      if (!card || !scroller) return;
-      const far = Math.abs(card.getBoundingClientRect().top - scroller.getBoundingClientRect().top) > scroller.clientHeight * 2;
-      card.scrollIntoView({ block: far ? "center" : "nearest", behavior: far ? "auto" : "smooth" });
-    };
-    if (document.querySelector(`[data-listing-id="${CSS.escape(id)}"]`)) {
-      scrollToCard();
-      return;
+  const handleMapSelection = useCallback((id: string | null) => {
+    const comp = companiesWithPreloadedJobs.find((company) => company.id === id);
+    if (!comp) return;
+    if (layout === "desktop") {
+      setSelectedCompany(comp);
+    } else {
+      setMobilePeekCompany(comp);
+      setSnap("peek");
     }
-    // The list renders in pages, so reveal the page holding this company first.
-    const index = sidebarSortedCompanies.findIndex((c) => c.id === id);
-    if (index < 0) return;
-    setSidebarPage((page) => Math.max(page, Math.ceil((index + 1) / SIDEBAR_PAGE_SIZE)));
-    requestAnimationFrame(() => requestAnimationFrame(scrollToCard));
-  };
+  }, [companiesWithPreloadedJobs, layout, setSnap]);
 
-  const [flyToCompanyId, setFlyToCompanyId] = useState<string | null>(null);
-  const cardHoverTimer = useRef<number | undefined>(undefined);
-  // The short delay stops the map chasing the cursor while the list is being scanned.
-  const handleCardHover = (id: string | null) => {
-    setHoveredCompanyId(id);
-    window.clearTimeout(cardHoverTimer.current);
-    cardHoverTimer.current = window.setTimeout(() => setFlyToCompanyId(id), id ? 180 : 0);
-  };
+  const handlePinHover = useCallback((id: string | null) => {
+    highlightedRowRef.current?.classList.remove("is-map-highlighted");
+    const row = id
+      ? listScrollerRef.current?.querySelector<HTMLElement>(`[data-listing-id="${CSS.escape(id)}"]`) ?? null
+      : null;
+    row?.classList.add("is-map-highlighted");
+    highlightedRowRef.current = row;
+  }, []);
 
-  const loadMore = useCallback(() => setSidebarPage((page) => page + 1), []);
+  const handleCardHover = useCallback((id: string | null) => {
+    const previous = highlightedPinRef.current;
+    if (previous) {
+      previous.pin.classList.remove("is-highlighted");
+      if (previous.marker) previous.marker.style.zIndex = previous.zIndex;
+    }
+    const pin = id
+      ? explorerRef.current?.querySelector<HTMLElement>(`[data-pin-id="${CSS.escape(id)}"]`) ?? null
+      : null;
+    const marker = pin?.closest<HTMLElement>(".leaflet-marker-icon") ?? null;
+    highlightedPinRef.current = pin ? { pin, marker, zIndex: marker?.style.zIndex ?? "" } : null;
+    pin?.classList.add("is-highlighted");
+    if (marker) marker.style.zIndex = "2000";
+  }, []);
 
   // Filters and view live in the URL so a link reproduces what you are looking at.
   useLayoutEffect(() => {
@@ -932,12 +1067,12 @@ export function GlobalTechExplorer({
 
   // Leaving for a company page remembers the list position; coming back restores it once.
   const restoredRef = useRef(false);
-  const rememberScroll = () => {
+  const rememberScroll = useCallback(() => {
     sessionStorage.setItem(
       "locatogo_explorer_restore",
-      JSON.stringify({ hub: selectedHub.id, top: listScrollerRef.current?.scrollTop ?? 0, page: sidebarPage, at: Date.now() }),
+      JSON.stringify({ hub: selectedHub.id, top: listScrollerRef.current?.scrollTop ?? 0, at: Date.now() }),
     );
-  };
+  }, [selectedHub.id]);
   useEffect(() => {
     if (restoredRef.current || viewMode !== "map") return;
     restoredRef.current = true;
@@ -945,16 +1080,15 @@ export function GlobalTechExplorer({
     if (!raw) return;
     sessionStorage.removeItem("locatogo_explorer_restore");
     try {
-      const saved = JSON.parse(raw) as { hub: string; top: number; page: number; at: number };
+      const saved = JSON.parse(raw) as { hub: string; top: number; at: number };
       if (saved.hub !== selectedHub.id || Date.now() - saved.at > 30 * 60 * 1000) return;
-      setSidebarPage(saved.page);
       requestAnimationFrame(() => requestAnimationFrame(() => listScrollerRef.current?.scrollTo({ top: saved.top })));
     } catch {}
   }, [viewMode, selectedHub.id]);
 
   const summary = (
     <>
-      <RollingNumber value={filteredCompanies.length} /> companies in {selectedHub.name}
+      <RollingNumber value={filteredCompanies.length} /> loaded companies in {selectedHub.name}
       {applied.length > 0 && ` · ${applied.length} ${applied.length === 1 ? "filter" : "filters"}`}
     </>
   );
@@ -965,8 +1099,9 @@ export function GlobalTechExplorer({
         <div className="min-w-0">
           <h2 className="truncate font-display text-lg font-semibold tracking-tight text-fg">{selectedHub.name} tech directory</h2>
           <p className="mt-0.5 text-sm text-fg-muted">
-            <RollingNumber value={filteredCompanies.length} /> companies · <RollingNumber value={totalOpenings} /> hiring
+            <RollingNumber value={filteredCompanies.length} /> loaded companies · <RollingNumber value={totalOpenings} /> open roles
           </p>
+          <p className="mt-1 text-xs text-fg-subtle">Map and list show loaded companies. Search to find more.</p>
         </div>
         <IconButton label="Collapse list" tooltipSide="bottom" size="sm" className="hidden lg:inline-flex" onClick={() => setIsSidebarOpen(false)}>
           <PanelLeftIcon />
@@ -987,7 +1122,7 @@ export function GlobalTechExplorer({
         ))}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button
           variant="secondary"
           size="sm"
@@ -1002,6 +1137,30 @@ export function GlobalTechExplorer({
             </Badge>
           )}
         </Button>
+
+        <Chip
+          selected={hiringOnly}
+          onClick={() => setHiringOnly(!hiringOnly)}
+          className="h-8 shrink-0 text-xs"
+          leadingIcon={
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
+              <span className="relative inline-flex size-2 rounded-full bg-success" />
+            </span>
+          }
+        >
+          Hiring
+        </Chip>
+
+        <Chip
+          selected={jobFilters.freshers}
+          onClick={() => setJobFilters({ ...jobFilters, freshers: !jobFilters.freshers })}
+          count={facets.freshers || undefined}
+          className="h-8 shrink-0 text-xs"
+        >
+          Freshers
+        </Chip>
+
         <div className="min-w-0 flex-1">
           <AppliedFilters items={applied} onClear={() => clearAllFilters(filterActions)} />
         </div>
@@ -1010,13 +1169,20 @@ export function GlobalTechExplorer({
   );
 
   const listBody =
-    sidebarVisibleCompanies.length === 0 ? (
-      companies.length === 0 ? (
+    sidebarSortedCompanies.length === 0 ? (
+      companies.length === 0 && initialLoadState === "loading" ? (
         <div aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
             <CompanyRowSkeleton key={index} />
           ))}
         </div>
+      ) : companies.length === 0 && initialLoadState === "error" ? (
+        <EmptyState
+          icon={<BuildingIcon />}
+          title="Companies could not be loaded"
+          description="Check your connection and try again."
+          action={<Button onClick={retryInitialLoad}>Try again</Button>}
+        />
       ) : (
         <EmptyState
           icon={<BuildingIcon />}
@@ -1043,36 +1209,31 @@ export function GlobalTechExplorer({
       )
     ) : (
       <>
-        {sidebarVisibleCompanies.map((comp) => (
-          <CompanyListCard
-            key={comp.id}
-            company={comp}
-            jobCount={getCompanyJobCount(comp)}
-            hubName={selectedHub.name}
-            selected={selectedCompany?.id === comp.id}
-            highlighted={hoveredCompanyId === comp.id}
-            saved={favorites.saved.has(comp.id)}
-            onToggleSave={() => favorites.toggle(comp.id)}
-            onSelect={() => handleSelectCompany(comp)}
-            onHover={handleCardHover}
-            onOpenProfile={rememberScroll}
-          />
-        ))}
-        {sidebarVisibleCompanies.length < sidebarSortedCompanies.length && (
-          <LoadMore onVisible={loadMore} rootRef={listScrollerRef} version={sidebarVisibleCompanies.length} />
-        )}
-        <div className="h-20 md:h-4" />
+        <VirtualCompanyList
+          companies={sidebarSortedCompanies}
+          scrollerRef={listScrollerRef}
+          hubName={selectedHub.name}
+          selectedId={selectedCompany?.id ?? null}
+          saved={favorites.saved}
+          jobCount={getCompanyJobCount}
+          onToggleSave={favorites.toggle}
+          onSelect={handleSelectCompany}
+          onHover={handleCardHover}
+          onOpenProfile={rememberScroll}
+        />
       </>
     );
 
   return (
-    <div className="flex h-dvh max-h-dvh w-full flex-col overflow-hidden bg-surface-0 font-sans text-fg antialiased">
+    <div ref={explorerRef} className="flex h-dvh max-h-dvh w-full flex-col overflow-hidden bg-surface-0 font-sans text-fg antialiased">
       <ExplorerHeader
         renderSearch={() => (
           <TechAtlasSearch
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            companies={companies}
+            companies={companiesWithPreloadedJobs}
+            isSearchingServer={isSearchingServer}
+            serverSearchFailed={serverSearchFailed}
             selectedHub={selectedHub}
             onSelectCompany={handleSelectCompanyWithHub}
             onSelectHub={handleSelectHub}
@@ -1127,21 +1288,19 @@ export function GlobalTechExplorer({
                 <InteractiveLeafletCanvas
                   locatedListings={locatedListings}
                   activePlaceId={selectedCompany?.id || mobilePeekCompany?.id || null}
-                  highlightedPlaceId={hoveredCompanyId}
-                  flyToPlaceId={flyToCompanyId}
                   onHoverPlace={handlePinHover}
-                  setActivePlaceId={(id) => {
-                    const comp = companies.find((c) => c.id === id);
-                    if (!comp) return;
-                    if (layout === "desktop") {
-                      setSelectedCompany(comp);
-                    } else {
-                      setMobilePeekCompany(comp);
-                      setSnap("peek");
+                  setActivePlaceId={handleMapSelection}
+                  onMapClick={(loc) => {
+                    if (isDroppingHomePin) {
+                      setHomePin(loc);
+                      setIsDroppingHomePin(false);
+                      if (!commuteRadiusKm) setCommuteRadiusKm(5);
+                      return;
                     }
+                    setMobilePeekCompany(null);
                   }}
-                  onMapClick={() => setMobilePeekCompany(null)}
                   hubCenter={{ lat: selectedHub.lat, lng: selectedHub.lng, zoom: selectedHub.zoom }}
+                  hubName={selectedHub.name}
                   hubNavTrigger={hubNavTrigger}
                   isTechAtlas={true}
                   userLocation={userLocation}
@@ -1151,6 +1310,11 @@ export function GlobalTechExplorer({
                   searchQuery={searchQuery}
                   initialPerspective="street"
                   bottomInset={bottomInset}
+                  highlightedCorridor={highlightedCorridor}
+                  focusedCorridor={focusedCorridor}
+                  commuteOrigin={effectiveCommuteOrigin}
+                  commuteRadiusKm={commuteRadiusKm}
+                  isDroppingHomePin={isDroppingHomePin}
                 />
               </MapErrorBoundary>
             }
@@ -1159,7 +1323,7 @@ export function GlobalTechExplorer({
                 {locationBanner && (
                   <div
                     role="status"
-                    className="glass elev-lg absolute left-1/2 top-3 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5 text-sm text-fg sm:top-4 sm:w-auto"
+                    className="glass elev-lg motion-blur-in absolute left-1/2 top-3 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5 text-sm text-fg sm:top-4 sm:w-auto"
                   >
                     <span className="min-w-0 flex-1 truncate">{locationBanner.text}</span>
                     <IconButton label="Dismiss" size="sm" tooltip={false} onClick={() => setLocationBanner(null)}>
@@ -1168,17 +1332,124 @@ export function GlobalTechExplorer({
                   </div>
                 )}
                 {!isSidebarOpen && (
-                  <div className="absolute left-4 top-4 z-30 hidden lg:block">
+                  <div className="absolute left-3 top-3 z-30 hidden lg:block">
                     <Button
                       variant="secondary"
-                      className="elev-lg"
-                      leadingIcon={<PanelLeftIcon className="size-4" />}
+                      className="glass elev-lg rounded-full border-line-strong px-4 font-medium"
+                      leadingIcon={<PanelLeftIcon className="size-4 text-accent-text" />}
                       onClick={() => setIsSidebarOpen(true)}
                     >
-                      Browse {filteredCompanies.length.toLocaleString("en-US")} companies
+                      <span className="font-mono tabular">{filteredCompanies.length.toLocaleString("en-US")}</span> companies
                     </Button>
                   </div>
                 )}
+
+                {/* Spatial Delights Rail: Tech Corridors + Commute Radius Ring */}
+                <div
+                  className={`pointer-events-none absolute top-3 right-16 z-20 hidden flex-col items-start gap-2 transition-all duration-200 lg:flex ${
+                    isSidebarOpen ? "left-[432px]" : "left-48"
+                  }`}
+                >
+                  <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5">
+                    {hubCorridors.length > 0 && (
+                      <div
+                        role="group"
+                        aria-label="Tech corridors"
+                        className="glass elev-md flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1 no-scrollbar"
+                      >
+                        {hubCorridors.map((corridor) => {
+                          const isFocused = activeCorridorId === corridor.id;
+                          return (
+                            <button
+                              key={corridor.id}
+                              type="button"
+                              onMouseEnter={() => setHoveredCorridorId(corridor.id)}
+                              onMouseLeave={() => setHoveredCorridorId((prev) => (prev === corridor.id ? null : prev))}
+                              onClick={() =>
+                                setActiveCorridorId((prev) => (prev === corridor.id ? null : corridor.id))
+                              }
+                              className={`focus-ring shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-ui ${
+                                isFocused
+                                  ? "bg-accent text-accent-fg shadow-xs"
+                                  : "text-fg-muted hover:bg-surface-3/80 hover:text-fg"
+                              }`}
+                            >
+                              {corridor.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Commute Radius Ring Control */}
+                    <div
+                      role="group"
+                      aria-label="Commute radius ring"
+                      className="glass elev-md flex items-center gap-0.5 rounded-full p-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDroppingHomePin((prev) => !prev);
+                        }}
+                        title="Click on map to drop your Home pin"
+                        className={`focus-ring rounded-full px-2.5 py-1 text-xs font-medium transition-ui ${
+                          isDroppingHomePin
+                            ? "bg-accent text-accent-fg"
+                            : "text-fg-muted hover:bg-surface-3/80 hover:text-fg"
+                        }`}
+                      >
+                        {isDroppingHomePin ? "Click map…" : homePin ? "Move Home" : "Commute"}
+                      </button>
+                      {([5, 10] as const).map((km) => {
+                        const active = commuteRadiusKm === km;
+                        return (
+                          <button
+                            key={km}
+                            type="button"
+                            onClick={() => {
+                              setIsDroppingHomePin(false);
+                              setCommuteRadiusKm((prev) => (prev === km ? null : km));
+                            }}
+                            className={`focus-ring rounded-full px-2 py-1 font-mono text-[11px] font-semibold transition-ui tabular ${
+                              active
+                                ? "bg-accent text-accent-fg shadow-xs"
+                                : "text-fg-muted hover:bg-surface-3/80 hover:text-fg"
+                            }`}
+                          >
+                            {km}km
+                          </button>
+                        );
+                      })}
+                      {commuteRadiusKm && (
+                        <span className="px-2 font-mono text-[11px] text-accent-text tabular">
+                          {inCommuteCount} in ring
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Corridor quick-stats popover on hover or focus */}
+                  {(highlightedCorridor || focusedCorridor) && (() => {
+                    const target = highlightedCorridor ?? focusedCorridor!;
+                    const stats = corridorStats.get(target.id);
+                    if (!stats) return null;
+                    return (
+                      <div className="glass elev-md motion-blur-in pointer-events-auto inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs text-fg">
+                        <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+                        <span className="font-semibold">{target.name}</span>
+                        <span className="text-fg-subtle">·</span>
+                        <span className="font-mono text-[11px] text-fg-muted tabular">
+                          {stats.companies} companies
+                        </span>
+                        <span className="text-fg-subtle">·</span>
+                        <span className="font-mono text-[11px] font-semibold text-success tabular">
+                          {stats.roles.toLocaleString("en-US")} roles
+                        </span>
+                      </div>
+                    );
+                  })()}
+                </div>
               </>
             }
             peek={
@@ -1202,6 +1473,8 @@ export function GlobalTechExplorer({
             pageSize={GRID_PAGE_SIZE}
             companies={paginatedCompanies}
             loading={isLoading}
+            loadError={companies.length === 0 && initialLoadState === "error"}
+            onRetry={retryInitialLoad}
             stage={selectedStage}
             onStage={setSelectedStage}
             onPage={(page) => {
@@ -1236,7 +1509,7 @@ export function GlobalTechExplorer({
               document.getElementById("ex-view-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
             }}
             companyFor={(job) =>
-              companies.find((c) => c.id === job.listing_id || c.title.toLowerCase() === (job.company_title || "").toLowerCase())
+              companiesWithPreloadedJobs.find((c) => c.id === job.listing_id || c.title.toLowerCase() === (job.company_title || "").toLowerCase())
             }
             onSelectCompany={handleSelectCompany}
           />

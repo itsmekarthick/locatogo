@@ -19,6 +19,17 @@ Admin CRUD: `createDomain`, `createCategory`, `createListing`, and `archiveListi
 
 Phase 3: `createCustomField`, `saveSocialLink`, `saveHours`, `uploadListingMedia`, `findDuplicateListings`, and `GET /api/admin/listings/export` are tenant-scoped. Media uploads validate type/size, write to private storage, then persist metadata with cleanup if persistence fails.
 
+### Public Tech Atlas reads
+
+`GET /api/tech-atlas/companies` uses an anonymous Supabase client and public listing RLS, not the caller's token or a service-role key. It returns published technology listings with coordinates, sorted by active-job count and then ID.
+
+- Parameters: zero-based `page`, `limit` (default 500; values up to 10,000 are accepted but responses are capped at 1,000), `q`, `hub`, `country`, `stage`, and `type`.
+- Search is a literal, case-insensitive substring match against title, city, locality, and short description. Hub matching uses the configured city terms; it is not identical to every client-side hub match.
+- Responses contain `companies`, `page`, the effective `limit`, an exact `total` for those API filters, and `hasMore`. An out-of-range page is empty but retains the total. Invalid parameters return 400; database failures return 500.
+- Public responses are cached for five minutes with stale-while-revalidate. They do not expose unpublished listings or accept a tenant ID.
+
+`GET /api/company-logo` accepts a hostname in `domain`, an optional `title`, and optional `fallback=none`. Images are fetched only through the configured logo service, checked for size and supported raster signatures, and cached. With `fallback=none`, a missing image returns 404 and provider failure returns 503; otherwise an SVG initials fallback is returned with `X-Logo-Status`. Invalid hostnames return 400. Image responses have a restrictive content-security policy.
+
 ## Planned operations
 
 Listings: `createListing`, `updateListing`, `deleteListing`, `publishListing`, `approveListing`, `rejectListing`, `suspendListing`, `archiveListing`, `bulkUpdateListings`, `duplicateCheck`, `getListing`, `listListings`.

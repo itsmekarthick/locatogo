@@ -494,3 +494,133 @@
     display: none;
   }
 }
+
+/* ---- Phase 3: Live Role Ticker, Radar Sweep & Pure-CSS Micro-Scenes ---- */
+@keyframes lp-ticker {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+.lp-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: lp-ticker 32s linear infinite;
+}
+.lp-ticker-wrap:hover .lp-ticker-track {
+  animation-play-state: paused;
+}
+
+@keyframes lp-radar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lp-radar-sweep {
+  transform-origin: center;
+  animation: lp-radar-spin 18s linear infinite;
+}
+
+/* Micro-scene 1: Spatial Discovery radar ping + corridor glow */
+@keyframes ms-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+.ms-radar-ring {
+  animation: ms-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.ms-radar-ring-delay {
+  animation: ms-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) 1.6s infinite;
+}
+
+/* Micro-scene 2: AI Resume Match scanning line + score fill */
+@keyframes ms-beam {
+  0%,
+  10% {
+    transform: translateY(-10%);
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+  90%,
+  100% {
+    transform: translateY(420%);
+    opacity: 0;
+  }
+}
+@keyframes ms-bar-loop {
+  0%,
+  15% {
+    transform: scaleX(0.18);
+  }
+  45%,
+  85% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0.18);
+  }
+}
+.ms-scan-beam {
+  animation: ms-beam 4.2s var(--ease-standard) infinite;
+}
+.ms-score-bar {
+  transform-origin: left;
+  animation: ms-bar-loop 4.2s var(--ease-emphasized) infinite;
+}
+
+/* Micro-scene 3: Direct Apply & Commute Radius */
+@keyframes ms-commute {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.95;
+  }
+}
+@keyframes ms-float-pin {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.ms-commute-ring {
+  animation: ms-commute 3.8s ease-in-out infinite;
+}
+.ms-float-pin {
+  animation: ms-float-pin 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-ticker-track,
+  .lp-radar-sweep,
+  .ms-radar-ring,
+  .ms-radar-ring-delay,
+  .ms-scan-beam,
+  .ms-score-bar,
+  .ms-commute-ring,
+  .ms-float-pin {
+    animation: none !important;
+  }
+}
+

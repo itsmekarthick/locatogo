@@ -3,9 +3,11 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { memo, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { MapContainer, Marker, Popup, Tooltip, TileLayer, Circle, useMap, useMapEvents } from "react-leaflet";
 import Supercluster from "supercluster";
+import { createMapClusterIndex, type ClusterStats } from "@/lib/map/clustering";
+import { getMapTileConfiguration } from "@/lib/map/provider";
 import type { PlaceListing } from "@/components/modern-directory-explorer";
 import { generateUberRideLink } from "@/lib/services/transit-links";
 import { WeatherAtmosphereOverlay } from "@/components/weather-atmosphere-overlay";
@@ -91,6 +93,10 @@ if (typeof window !== "undefined" && L && L.Layer) {
 
 export type MapStyleId = "street" | "dark" | "satellite";
 
+const streetTiles = getMapTileConfiguration("street");
+const darkTiles = getMapTileConfiguration("dark");
+const satelliteTiles = getMapTileConfiguration("satellite");
+
 export const MAP_LAYERS: Record<
   MapStyleId,
   {
@@ -107,32 +113,34 @@ export const MAP_LAYERS: Record<
 > = {
   street: {
     id: "street",
-    label: "Street Map",
+    label: "Voyager Atlas",
     icon: "🗺️",
-    description: "Standard OpenStreetMap tiles",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    subdomains: "abc",
+    description: "Warm editorial atlas basemap",
+    url: streetTiles.urlTemplate,
+    attribution: streetTiles.attribution,
+    subdomains: streetTiles.subdomains,
     maxZoom: 19,
+    className: streetTiles.className,
   },
   dark: {
     id: "dark",
-    label: "Dark Map",
+    label: "Nocturne Blueprint",
     icon: "🌙",
-    description: "Inverted dark theme",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    subdomains: "abc",
+    description: "Midnight indigo cartographic theme",
+    url: darkTiles.urlTemplate,
+    attribution: darkTiles.attribution,
+    subdomains: darkTiles.subdomains,
     maxZoom: 19,
-    className: "leaflet-dark-tiles",
+    className: darkTiles.className,
   },
   satellite: {
     id: "satellite",
     label: "Satellite",
     icon: "🛰️",
     description: "High-resolution satellite imagery",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    attribution: "&copy; Esri, Maxar, Earthstar Geographics",
+    url: satelliteTiles.urlTemplate,
+    attribution: satelliteTiles.attribution,
+    subdomains: satelliteTiles.subdomains,
     maxZoom: 19,
   },
 };
@@ -156,9 +164,10 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
   return Number.isFinite(dist) ? dist : 0;
 }
 
-import { getCompanyLogoUrl, isKnownBrand } from "@/components/company-brand-avatar";
+import { getCompanyInitials, getCompanyLogoUrl, isKnownBrand } from "@/lib/utils/company-brand";
 
 const pinIconCache = new Map<string, L.DivIcon>();
+const clusterIconCache = new Map<string, L.DivIcon>();
 
 const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
@@ -168,18 +177,27 @@ const BUILDING_SVG =
 const STAR_SVG =
   '<svg viewBox="0 0 24 24" width="9" height="9" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/></svg>';
 
-function pinGlyph(logoUrl: string) {
-  if (!logoUrl) return BUILDING_SVG;
-  return `<img src="${escapeHtml(logoUrl)}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false" /><span hidden>${BUILDING_SVG}</span>`;
+function pinGlyph(logoUrl: string, title?: string) {
+  const fallback = title
+    ? `<span class="lg-pin__initials" aria-hidden="true">${escapeHtml(getCompanyInitials(title))}</span>`
+    : BUILDING_SVG;
+  if (!logoUrl) return fallback;
+  return `${fallback}<img class="lg-pin__logo" src="${escapeHtml(logoUrl)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" />`;
 }
 
 function getCategoryPinIcon(place: PlaceListing, isSelected: boolean, isTechAtlas = false, zoom = 14): L.DivIcon {
-  const cacheKey = `${place.id}_${isSelected ? "sel" : "unsel"}_${isTechAtlas ? "tech" : "gen"}_${zoom < 14 ? "zOut" : "zIn"}_${place.website || ""}`;
+  const cacheKey = JSON.stringify([
+    place.id, place.title, place.website, place.category_name, place.is_featured, isSelected, isTechAtlas, zoom < 14,
+  ]);
   const cached = pinIconCache.get(cacheKey);
   if (cached) return cached;
 
   const remember = (icon: L.DivIcon) => {
-    if (pinIconCache.size < 5000) pinIconCache.set(cacheKey, icon);
+    if (pinIconCache.size >= 5000) {
+      const oldest = pinIconCache.keys().next().value;
+      if (oldest) pinIconCache.delete(oldest);
+    }
+    pinIconCache.set(cacheKey, icon);
     return icon;
   };
 
@@ -200,7 +218,8 @@ function getCategoryPinIcon(place: PlaceListing, isSelected: boolean, isTechAtla
         cat.includes("startup")))
   );
   const isHiring = Boolean(place.is_featured);
-  const glyph = pinGlyph(isKnownBrand(place.title) ? getCompanyLogoUrl(place.website, place.title) : "");
+  const logoUrl = isTechAtlas || isKnownBrand(place.title) ? getCompanyLogoUrl(place.website, place.title) : "";
+  const glyph = pinGlyph(logoUrl, isTechAtlas ? place.title : undefined);
   const id = escapeHtml(place.id);
   // Atlas companies have no rating, so only hiring status is shown for them.
   const ratingTag = () =>
@@ -226,9 +245,9 @@ function getCategoryPinIcon(place: PlaceListing, isSelected: boolean, isTechAtla
       L.divIcon({
         className: "lg-marker",
         html: `<div class="lg-dot${isHiring ? " is-hiring" : ""}" data-pin-id="${id}">${glyph}</div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-        popupAnchor: [0, -15],
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
+        popupAnchor: [0, -17],
       })
     );
   }
@@ -257,6 +276,280 @@ function getCategoryPinIcon(place: PlaceListing, isSelected: boolean, isTechAtla
   );
 }
 
+type MapPoint = PlaceListing & { latitude: number; longitude: number };
+type MapClusterIndex = Supercluster<MapPoint, ClusterStats>;
+
+function getClusterIcon(count: number, hasHiring: boolean) {
+  const key = `${count}:${hasHiring}`;
+  const cached = clusterIconCache.get(key);
+  if (cached) return cached;
+
+  const tier = count < 10 ? "sm" : count < 50 ? "md" : "lg";
+  const size: [number, number] = count < 10 ? [66, 28] : count < 50 ? [80, 30] : [94, 32];
+  const icon = L.divIcon({
+    className: "lg-marker",
+    html: `<div class="lg-cluster${tier === "sm" ? "" : ` lg-cluster--${tier}`}"><span>${count}</span>${hasHiring ? '<span class="lg-cluster__hiring" title="Active hiring in cluster"></span>' : ""}</div>`,
+    iconSize: size,
+    iconAnchor: [size[0] / 2, size[1] / 2],
+  });
+  if (clusterIconCache.size >= 1000) {
+    const oldest = clusterIconCache.keys().next().value;
+    if (oldest) clusterIconCache.delete(oldest);
+  }
+  clusterIconCache.set(key, icon);
+  return icon;
+}
+
+function ClusterPopupContent({
+  clusterId,
+  count,
+  index,
+  onSelect,
+  isTechAtlas,
+}: {
+  clusterId: number;
+  count: number;
+  index: MapClusterIndex;
+  onSelect: (id: string) => void;
+  isTechAtlas: boolean;
+}) {
+  const map = useMap();
+  const [page, setPage] = useState(0);
+  const pageSize = 10;
+  const leaves = useMemo(() => index.getLeaves(clusterId, pageSize, page * pageSize), [clusterId, index, page]);
+
+  return (
+    <div className="min-w-[220px] max-w-[280px] p-2 font-sans">
+      <p className="mb-2 text-sm font-semibold text-fg">
+        {count.toLocaleString()} {isTechAtlas ? "companies" : "places"} at this location
+      </p>
+      <div className="max-h-64 overflow-y-auto">
+        {leaves.map((leaf) => (
+          <button
+            key={leaf.properties.id}
+            type="button"
+            className="focus-ring block min-h-11 w-full rounded-lg px-2 text-left text-sm text-fg hover:bg-surface-3"
+            onClick={() => {
+              onSelect(leaf.properties.id);
+              map.closePopup();
+            }}
+          >
+            {leaf.properties.title}
+          </button>
+        ))}
+      </div>
+      {count > pageSize && (
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>
+            Previous
+          </Button>
+          <span className="text-xs text-fg-muted">{page + 1} / {Math.ceil(count / pageSize)}</span>
+          <Button size="sm" variant="ghost" disabled={(page + 1) * pageSize >= count} onClick={() => setPage((value) => value + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ClusterMarker = memo(function ClusterMarker({
+  clusterId,
+  latitude,
+  longitude,
+  count,
+  hasHiring,
+  index,
+  onSelect,
+  isTechAtlas,
+}: {
+  clusterId: number;
+  latitude: number;
+  longitude: number;
+  count: number;
+  hasHiring: boolean;
+  index: MapClusterIndex;
+  onSelect: (id: string) => void;
+  isTechAtlas: boolean;
+}) {
+  const map = useMap();
+  const [tooltipLoaded, setTooltipLoaded] = useState(false);
+  const [popupOpen, setPopupOpen] = useState(false);
+  const icon = getClusterIcon(count, hasHiring);
+  const leaves = useMemo(
+    () => tooltipLoaded ? index.getLeaves(clusterId, 3) : [],
+    [clusterId, index, tooltipLoaded],
+  );
+
+  return (
+    <Marker
+      position={[latitude, longitude]}
+      icon={icon}
+      title={`${count} ${isTechAtlas ? "companies" : "places"}`}
+      eventHandlers={{
+        mouseover: () => setTooltipLoaded(true),
+        click: (event) => {
+          const expansionZoom = index.getClusterExpansionZoom(clusterId);
+          if (expansionZoom > map.getMaxZoom()) {
+            setPopupOpen(true);
+            event.target.openPopup();
+          } else {
+            map.flyTo([latitude, longitude], Math.min(map.getZoom() + 2, expansionZoom), { duration: 0.6 });
+          }
+        },
+        popupclose: () => setPopupOpen(false),
+      }}
+    >
+      <Tooltip direction="top" offset={[0, -16]} opacity={1} className="lg-tooltip">
+        <div className="max-w-[220px] font-sans">
+          <div className="flex items-center justify-between gap-2 border-b border-line pb-1.5 text-xs font-medium text-fg">
+            <span>{count} {isTechAtlas ? "companies" : "places"}</span>
+            {hasHiring && (
+              <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">Hiring</span>
+            )}
+          </div>
+          {leaves.length > 0 && (
+            <div className="space-y-0.5 py-1.5 text-[11px] text-fg-muted">
+              {leaves.map((leaf) => <div key={leaf.properties.id} className="truncate">{leaf.properties.title}</div>)}
+              {count > leaves.length && <div className="pt-0.5 text-[10px] text-fg-subtle">+{count - leaves.length} more</div>}
+            </div>
+          )}
+          <div className="text-[10px] font-medium text-accent-text">Click to explore</div>
+        </div>
+      </Tooltip>
+      <Popup className="lg-popup">
+        {popupOpen && (
+          <ClusterPopupContent
+            clusterId={clusterId}
+            count={count}
+            index={index}
+            onSelect={onSelect}
+            isTechAtlas={isTechAtlas}
+          />
+        )}
+      </Popup>
+    </Marker>
+  );
+});
+
+const PlaceMarker = memo(function PlaceMarker({
+  place,
+  isSelected,
+  isTechAtlas,
+  zoom,
+  userLocation,
+  onSelect,
+  onHover,
+  dimmed = false,
+}: {
+  place: MapPoint;
+  isSelected: boolean;
+  isTechAtlas: boolean;
+  zoom: number;
+  userLocation?: { lat: number; lng: number } | null;
+  onSelect: (id: string | null) => void;
+  onHover?: (id: string | null) => void;
+  dimmed?: boolean;
+}) {
+  const icon = getCategoryPinIcon(place, isSelected, isTechAtlas, zoom);
+  const ratingInfo = getPlaceRating(place);
+
+  return (
+    <Marker
+      position={[place.latitude, place.longitude]}
+      icon={icon}
+      title={place.title}
+      opacity={dimmed && !isSelected ? 0.28 : 1}
+      zIndexOffset={isSelected ? 1000 : dimmed ? -200 : 0}
+      eventHandlers={{
+        click: () => onSelect(place.id),
+        mouseover: () => onHover?.(place.id),
+        mouseout: () => onHover?.(null),
+      }}
+    >
+      {!isSelected && (
+        <Tooltip direction="top" offset={[0, -28]} opacity={1} className="lg-tooltip">
+          <div className="flex items-center gap-2 font-sans">
+            <span className="text-xs font-medium text-fg">{place.title}</span>
+            {place.is_featured ? (
+              <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">Hiring</span>
+            ) : isTechAtlas ? (
+              place.category_name && (
+                <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent-text">
+                  {place.category_name}
+                </span>
+              )
+            ) : (
+              <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                {ratingInfo.rating.toFixed(1)} rating
+              </span>
+            )}
+          </div>
+        </Tooltip>
+      )}
+
+      {isSelected && !isTechAtlas && (
+        <Popup className="lg-popup" autoPan={false}>
+          <div className="max-w-[260px] p-3 font-sans">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {place.category_name && (
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent-text">
+                    {place.category_name}
+                  </span>
+                )}
+                <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-medium text-warning">
+                  {ratingInfo.rating.toFixed(1)} · {ratingInfo.reviewCount} reviews
+                </span>
+              </div>
+              {(() => {
+                const dist =
+                  typeof place.distanceKm === "number"
+                    ? place.distanceKm
+                    : userLocation
+                      ? calculateDistanceKm(userLocation.lat, userLocation.lng, place.latitude, place.longitude)
+                      : null;
+                if (dist === null) return null;
+                return (
+                  <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-medium text-success">
+                    {dist < 1 ? `${Math.round(dist * 1000)} m` : `${dist.toFixed(1)} km`}
+                  </span>
+                );
+              })()}
+            </div>
+
+            <h4 className="mt-2 font-display text-sm font-semibold leading-tight text-fg">
+              <Link href={`/listing/${place.slug}`} className="transition-colors hover:text-accent-text">
+                {place.title}
+              </Link>
+            </h4>
+            <p className="mt-1 text-[11px] text-fg-subtle">
+              {[place.locality, place.city].filter(Boolean).join(", ")}
+            </p>
+            {place.short_description && (
+              <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-fg-muted">{place.short_description}</p>
+            )}
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
+              <a
+                href={generateUberRideLink(place.latitude, place.longitude, place.title, place.locality)}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                Ride
+              </a>
+              <Link href={`/listing/${place.slug}`} className={buttonVariants({ size: "sm" })}>
+                Details
+                <ArrowRightIcon className="size-3.5" />
+              </Link>
+            </div>
+          </div>
+        </Popup>
+      )}
+    </Marker>
+  );
+});
+
 const userLocationIcon = L.divIcon({
   className: "lg-marker",
   html: '<div class="lg-user"><div class="lg-user__pulse"></div><div class="lg-user__dot"></div></div>',
@@ -264,6 +557,33 @@ const userLocationIcon = L.divIcon({
   iconAnchor: [20, 20],
   popupAnchor: [0, -22],
 });
+
+const homePinIcon = L.divIcon({
+  className: "lg-marker",
+  html: '<div class="lg-home-pin"><span class="lg-home-pin__dot"></span><span>Home</span></div>',
+  iconSize: [68, 28],
+  iconAnchor: [34, 14],
+  popupAnchor: [0, -16],
+});
+
+function CorridorFlyController({
+  corridor,
+}: {
+  corridor?: { id: string; lat: number; lng: number; radiusKm: number } | null;
+}) {
+  const map = useMap();
+  const prevIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!corridor) {
+      prevIdRef.current = null;
+      return;
+    }
+    if (prevIdRef.current === corridor.id) return;
+    prevIdRef.current = corridor.id;
+    map.flyTo([corridor.lat, corridor.lng], 13.5, { duration: 0.9 });
+  }, [corridor, map]);
+  return null;
+}
 
 
 /**
@@ -629,6 +949,8 @@ function ClusteredMarkersLayer({
   onHoverPlace,
   userLocation,
   isTechAtlas = false,
+  commuteOrigin = null,
+  commuteRadiusKm = null,
 }: {
   locatedListings: (PlaceListing & { latitude: number; longitude: number })[];
   activePlaceId: string | null;
@@ -637,6 +959,8 @@ function ClusteredMarkersLayer({
   onHoverPlace?: (id: string | null) => void;
   userLocation?: { lat: number; lng: number } | null;
   isTechAtlas?: boolean;
+  commuteOrigin?: { lat: number; lng: number } | null;
+  commuteRadiusKm?: number | null;
 }) {
   const map = useMap();
   const [bounds, setBounds] = useState<[number, number, number, number] | null>(null);
@@ -646,11 +970,12 @@ function ClusteredMarkersLayer({
   const updateBounds = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
-      try {
-        const b = map.getBounds();
-        setBounds([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
-        setZoom(map.getZoom());
-      } catch { }
+      const padding = 160;
+      const size = map.getSize();
+      const northWest = map.containerPointToLatLng([-padding, -padding]);
+      const southEast = map.containerPointToLatLng([size.x + padding, size.y + padding]);
+      setBounds([northWest.lng, southEast.lat, southEast.lng, northWest.lat]);
+      setZoom(map.getZoom());
     });
   }, [map]);
 
@@ -666,110 +991,23 @@ function ClusteredMarkersLayer({
     };
   }, [updateBounds]);
 
-  const supercluster = useMemo(() => {
-    const sc = new Supercluster({
-      radius: 80,
-      maxZoom: 15,
-      minPoints: 2,
-    });
+  const supercluster = useMemo(() => createMapClusterIndex(locatedListings), [locatedListings]);
 
-    const validPoints: Array<GeoJSON.Feature<GeoJSON.Point, PlaceListing & { latitude: number; longitude: number }>> =
-      locatedListings
-        .filter((listing) => {
-          const lat = Number(listing?.latitude);
-          const lng = Number(listing?.longitude);
-          return (
-            Number.isFinite(lat) &&
-            Number.isFinite(lng) &&
-            lat >= -90 &&
-            lat <= 90 &&
-            lng >= -180 &&
-            lng <= 180
-          );
-        })
-        .map((listing) => ({
-          type: "Feature",
-          geometry: {
-            type: "Point",
-            coordinates: [Number(listing.longitude), Number(listing.latitude)],
-          },
-          properties: {
-            id: listing.id,
-            title: listing.title,
-            slug: listing.slug,
-            short_description: listing.short_description ?? null,
-            city: listing.city ?? null,
-            category_name: listing.category_name ?? null,
-            website: listing.website ?? null,
-            is_featured: listing.is_featured === true,
-            latitude: Number(listing.latitude),
-            longitude: Number(listing.longitude),
-          },
-        }));
-
-    try {
-      sc.load(validPoints);
-    } catch (err) {
-      console.warn("Supercluster indexing warning:", err);
-    }
-    return sc;
-  }, [locatedListings]);
-
-  const clusters = useMemo(() => {
+  const visibleClusters = useMemo(() => {
     if (!bounds || !Number.isFinite(zoom)) return [];
-    try {
-      const clampedZoom = Math.max(0, Math.min(18, Math.floor(zoom)));
-      return supercluster.getClusters(bounds, clampedZoom);
-    } catch {
-      return [];
-    }
+    const clampedZoom = Math.max(0, Math.min(22, Math.floor(zoom)));
+    return supercluster.getClusters(bounds, clampedZoom);
   }, [supercluster, bounds, zoom]);
 
-  // Viewport Capping for 60fps Silk Performance & Clean Map Appearance
-  const visibleClusters = useMemo(() => {
-    if (!clusters.length) return [];
-
-    const clusterItems: any[] = [];
-    const placeItems: any[] = [];
-
-    for (const c of clusters) {
-      if ((c.properties as any)?.cluster) {
-        clusterItems.push(c);
-      } else {
-        placeItems.push(c);
-      }
-    }
-
-    // Sort clusters by pointCount desc (biggest hubs first)
-    clusterItems.sort(
-      (a, b) => ((b.properties as any)?.point_count || 0) - ((a.properties as any)?.point_count || 0)
+  const selectedOverlay = useMemo(() => {
+    if (!activePlaceId || !bounds) return null;
+    const alreadyVisible = visibleClusters.some(
+      (feature) => !("cluster" in feature.properties) && feature.properties.id === activePlaceId,
     );
-
-    // Sort place items: actively selected first, then featured/hiring, then others
-    placeItems.sort((a, b) => {
-      const aSelected = a.properties?.id === activePlaceId ? 1 : 0;
-      const bSelected = b.properties?.id === activePlaceId ? 1 : 0;
-      if (aSelected !== bSelected) return bSelected - aSelected;
-      const aHiring = (a.properties as any)?.is_featured ? 1 : 0;
-      const bHiring = (b.properties as any)?.is_featured ? 1 : 0;
-      return bHiring - aHiring;
-    });
-
-    // At overview zoom (zoom < 14):
-    // Display up to 32 key cluster beacons + up to 14 top hiring landmarks
-    // Limits DOM nodes to ~45 max, completely eliminating lag and visual clutter
-    if (zoom < 14) {
-      const topClusters = clusterItems.slice(0, 32);
-      const topPlaces = placeItems
-        .filter((p) => p.properties?.id === activePlaceId || (p.properties as any)?.is_featured)
-        .slice(0, 14);
-      return [...topClusters, ...topPlaces];
-    }
-
-    // At street zoom (zoom >= 14):
-    // Render up to 15 subclusters and up to 45 individual street pins
-    return [...clusterItems.slice(0, 15), ...placeItems.slice(0, 45)];
-  }, [clusters, activePlaceId, zoom]);
+    if (alreadyVisible) return null;
+    const place = locatedListings.find((listing) => listing.id === activePlaceId);
+    return place && map.getBounds().contains([place.latitude, place.longitude]) ? place : null;
+  }, [activePlaceId, bounds, locatedListings, map, visibleClusters]);
 
   // Mirror a hovered list card onto its pin with a class toggle, so the marker is not rebuilt.
   useEffect(() => {
@@ -790,194 +1028,52 @@ function ClusteredMarkersLayer({
     <>
       {visibleClusters.map((cluster) => {
         const [longitude, latitude] = cluster.geometry.coordinates;
-        const { cluster: isCluster, point_count: pointCount } = cluster.properties as {
-          cluster?: boolean;
-          point_count?: number;
-        };
-
-        if (isCluster && pointCount) {
-          let leaves: any[] = [];
-          try {
-            leaves = supercluster.getLeaves(cluster.id as number, 4);
-          } catch { }
-
-          const hasHiring = leaves.some(
-            (l) => l.properties?.is_featured || (l.properties as any)?.active_jobs_count > 0
-          );
-
-          const genericCityNames = new Set([
-            "bangalore", "bengaluru", "delhi", "new delhi", "noida", "gurugram", "gurgaon",
-            "mumbai", "bombay", "chennai", "madras", "pune", "hyderabad", "kolkata", "calcutta",
-            "kochi", "cochin", "india"
-          ]);
-
-          const validLocalities = leaves
-            .map((l) => (l.properties?.locality || "").trim())
-            .filter((loc: string) => loc.length >= 3 && loc.length <= 16 && !genericCityNames.has(loc.toLowerCase()));
-          const topLoc = validLocalities.length > 0 ? validLocalities[0] : null;
-
-          const tier = pointCount < 10 ? "sm" : pointCount < 50 ? "md" : "lg";
-          const iconSize: [number, number] =
-            topLoc
-              ? [110, 30]
-              : pointCount < 10 ? [66, 28] : pointCount < 50 ? [80, 30] : [94, 32];
-          const iconAnchor: [number, number] = [iconSize[0] / 2, iconSize[1] / 2];
-
-          const label = topLoc ? escapeHtml(topLoc) : String(pointCount);
-          const labelSuffix = topLoc ? String(pointCount) : "";
-          const clusterHtml = `<div class="lg-cluster${tier === "sm" ? "" : ` lg-cluster--${tier}`}"><span>${label}</span>${labelSuffix ? `<span class="lg-cluster__label">${labelSuffix}</span>` : ""}${hasHiring ? '<span class="lg-cluster__hiring" title="Active hiring in cluster"></span>' : ""}</div>`;
-
-          const clusterIcon = L.divIcon({
-            className: "lg-marker",
-            html: clusterHtml,
-            iconSize,
-            iconAnchor,
-          });
-
-
+        if ("cluster" in cluster.properties && cluster.properties.cluster) {
           return (
-            <Marker
-              key={`cluster-${cluster.id}`}
-              position={[latitude, longitude]}
-              icon={clusterIcon}
-              eventHandlers={{
-                click: () => {
-                  const targetZoom = Math.min(
-                    map.getZoom() + 2,
-                    supercluster.getClusterExpansionZoom(cluster.id as number) || 17
-                  );
-                  map.flyTo([latitude, longitude], targetZoom, { duration: 0.6 });
-                },
-              }}
-            >
-              <Tooltip direction="top" offset={[0, -16]} opacity={1} className="lg-tooltip">
-                <div className="max-w-[220px] font-sans">
-                  <div className="flex items-center justify-between gap-2 border-b border-line pb-1.5 text-xs font-medium text-fg">
-                    <span>{pointCount} companies</span>
-                    {hasHiring && (
-                      <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">Hiring</span>
-                    )}
-                  </div>
-                  <div className="space-y-0.5 py-1.5 text-[11px] text-fg-muted">
-                    {leaves.slice(0, 3).map((l: any, i: number) => (
-                      <div key={i} className="truncate">
-                        {l.properties?.title || "Tech company"}
-                      </div>
-                    ))}
-                    {pointCount > 3 && <div className="pt-0.5 text-[10px] text-fg-subtle">+{pointCount - 3} more</div>}
-                  </div>
-                  <div className="text-[10px] font-medium text-accent-text">Click to zoom in</div>
-                </div>
-              </Tooltip>
-
-            </Marker>
+            <ClusterMarker
+              key={`cluster-${cluster.properties.cluster_id}`}
+              clusterId={cluster.properties.cluster_id}
+              latitude={latitude}
+              longitude={longitude}
+              count={cluster.properties.point_count}
+              hasHiring={cluster.properties.hiringCount > 0}
+              index={supercluster}
+              onSelect={setActivePlaceId}
+              isTechAtlas={isTechAtlas}
+            />
           );
         }
 
-        const place = cluster.properties as PlaceListing & { latitude: number; longitude: number };
-        const isSelected = activePlaceId === place.id;
-        const icon = getCategoryPinIcon(place, isSelected, isTechAtlas, zoom);
-        const ratingInfo = getPlaceRating(place);
-
+        const place = cluster.properties as MapPoint;
+        const isOutsideCommute =
+          Boolean(commuteOrigin && typeof commuteRadiusKm === "number" && commuteRadiusKm > 0) &&
+          calculateDistanceKm(commuteOrigin!.lat, commuteOrigin!.lng, place.latitude, place.longitude) > commuteRadiusKm!;
         return (
-          <Marker
+          <PlaceMarker
             key={`place-${place.id}`}
-            position={[place.latitude, place.longitude]}
-            icon={icon}
-            zIndexOffset={isSelected ? 1000 : 0}
-            eventHandlers={{
-              click: () => setActivePlaceId(place.id),
-              mouseover: () => onHoverPlace?.(place.id),
-              mouseout: () => onHoverPlace?.(null),
-            }}
-          >
-            {!isSelected && (
-              <Tooltip direction="top" offset={[0, -28]} opacity={1} className="lg-tooltip">
-                <div className="flex items-center gap-2 font-sans">
-                  <span className="text-xs font-medium text-fg">{place.title}</span>
-                  {place.is_featured ? (
-                    <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">Hiring</span>
-                  ) : isTechAtlas ? (
-                    place.category_name && (
-                      <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent-text">
-                        {place.category_name}
-                      </span>
-                    )
-                  ) : (
-                    <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
-                      {ratingInfo.rating.toFixed(1)} rating
-                    </span>
-                  )}
-                </div>
-              </Tooltip>
-            )}
-
-            {/* Atlas companies open the detail drawer instead of a popup. */}
-            {isSelected && !isTechAtlas && (
-              <Popup className="lg-popup" autoPan={false}>
-                <div className="max-w-[260px] p-3 font-sans">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      {place.category_name && (
-                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-accent-text">
-                          {place.category_name}
-                        </span>
-                      )}
-                      <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-medium text-warning">
-                        {ratingInfo.rating.toFixed(1)} · {ratingInfo.reviewCount} reviews
-                      </span>
-                    </div>
-                    {(() => {
-                      const dist =
-                        typeof place.distanceKm === "number"
-                          ? place.distanceKm
-                          : userLocation
-                            ? calculateDistanceKm(userLocation.lat, userLocation.lng, place.latitude, place.longitude)
-                            : null;
-                      if (dist === null) return null;
-                      return (
-                        <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-medium text-success">
-                          {dist < 1 ? `${Math.round(dist * 1000)} m` : `${dist.toFixed(1)} km`}
-                        </span>
-                      );
-                    })()}
-                  </div>
-
-                  <h4 className="mt-2 font-display text-sm font-semibold leading-tight text-fg">
-                    <Link href={`/listing/${place.slug}`} className="transition-colors hover:text-accent-text">
-                      {place.title}
-                    </Link>
-                  </h4>
-
-                  <p className="mt-1 text-[11px] text-fg-subtle">
-                    {[place.locality, place.city].filter(Boolean).join(", ")}
-                  </p>
-
-                  {place.short_description && (
-                    <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-fg-muted">{place.short_description}</p>
-                  )}
-
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
-                    <a
-                      href={generateUberRideLink(place.latitude, place.longitude, place.title, place.locality)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={buttonVariants({ variant: "secondary", size: "sm" })}
-                    >
-                      Ride
-                    </a>
-                    <Link href={`/listing/${place.slug}`} className={buttonVariants({ size: "sm" })}>
-                      Details
-                      <ArrowRightIcon className="size-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              </Popup>
-            )}
-          </Marker>
+            place={place}
+            isSelected={activePlaceId === place.id}
+            isTechAtlas={isTechAtlas}
+            zoom={zoom}
+            userLocation={userLocation}
+            onSelect={setActivePlaceId}
+            onHover={onHoverPlace}
+            dimmed={isOutsideCommute}
+          />
         );
-
       })}
+      {selectedOverlay && (
+        <PlaceMarker
+          key={`place-${selectedOverlay.id}`}
+          place={selectedOverlay}
+          isSelected
+          isTechAtlas={isTechAtlas}
+          zoom={zoom}
+          userLocation={userLocation}
+          onSelect={setActivePlaceId}
+          onHover={onHoverPlace}
+        />
+      )}
     </>
   );
 }
@@ -1118,6 +1214,7 @@ export default function InteractiveLeafletCanvas({
   activePlaceId,
   setActivePlaceId,
   hubCenter = null,
+  hubName,
   hubNavTrigger = 0,
   isTechAtlas = false,
   userLocation,
@@ -1138,11 +1235,17 @@ export default function InteractiveLeafletCanvas({
   flyToPlaceId = null,
   onHoverPlace,
   bottomInset = 0,
+  highlightedCorridor = null,
+  focusedCorridor = null,
+  commuteOrigin = null,
+  commuteRadiusKm = null,
+  isDroppingHomePin = false,
 }: {
   locatedListings: (PlaceListing & { latitude: number; longitude: number })[];
   activePlaceId: string | null;
   setActivePlaceId: (id: string | null) => void;
   hubCenter?: { lat: number; lng: number; zoom?: number } | null;
+  hubName?: string;
   hubNavTrigger?: number;
   isTechAtlas?: boolean;
   userLocation?: { lat: number; lng: number } | null;
@@ -1167,6 +1270,11 @@ export default function InteractiveLeafletCanvas({
   onHoverPlace?: (id: string | null) => void;
   /** Pixels at the bottom of the map covered by a sheet; flyTo keeps the pin above it. */
   bottomInset?: number;
+  highlightedCorridor?: { id: string; name: string; lat: number; lng: number; radiusKm: number } | null;
+  focusedCorridor?: { id: string; name: string; lat: number; lng: number; radiusKm: number } | null;
+  commuteOrigin?: { lat: number; lng: number } | null;
+  commuteRadiusKm?: number | null;
+  isDroppingHomePin?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const zoomInRef = useRef<(() => void) | null>(null);
@@ -1233,7 +1341,9 @@ export default function InteractiveLeafletCanvas({
 
   const initialZoom = hubCenter?.zoom ?? (locatedListings.length ? 13 : 2);
 
-  const currentTiles = MAP_LAYERS[mapStyle] || MAP_LAYERS.street;
+  const theme = useTheme();
+  const effectiveStyle = mapStyle === "street" && theme === "dark" ? "dark" : mapStyle;
+  const currentTiles = MAP_LAYERS[effectiveStyle] || MAP_LAYERS.street;
 
   const handleRegisterZoomFunctions = useCallback((zoomIn: () => void, zoomOut: () => void) => {
     zoomInRef.current = zoomIn;
@@ -1256,8 +1366,7 @@ export default function InteractiveLeafletCanvas({
     }
   };
 
-  const theme = useTheme();
-  const tileClass = mapStyle === "street" && theme === "dark" ? "leaflet-dark-tiles" : currentTiles.className;
+  const tileClass = currentTiles.className;
 
   const cycleWeather = () => {
     if (!activeWeatherFx || activeWeatherFx === "clear") {
@@ -1270,8 +1379,14 @@ export default function InteractiveLeafletCanvas({
     }
   };
 
+  const activeCorridorRing = highlightedCorridor ?? focusedCorridor;
+  const activeCommuteOrigin = commuteOrigin ?? (typeof commuteRadiusKm === "number" && commuteRadiusKm > 0 ? effectiveLocation : null);
+
   return (
-    <div ref={containerRef} className="relative isolate h-full w-full select-none overflow-hidden bg-surface-3">
+    <div
+      ref={containerRef}
+      className={`relative isolate h-full w-full select-none overflow-hidden bg-surface-3 ${isDroppingHomePin ? "cursor-crosshair" : ""}`}
+    >
       <MapContainer
         center={initialCenter}
         zoom={initialZoom}
@@ -1281,17 +1396,18 @@ export default function InteractiveLeafletCanvas({
         className="z-0 h-full w-full"
       >
         <TileLayer
-          key={`tiles-${mapStyle}-${tileClass ?? "plain"}`}
+          key={`tiles-${effectiveStyle}-${tileClass ?? "plain"}-${currentTiles.subdomains ?? ""}`}
           attribution={currentTiles.attribution}
           url={currentTiles.url}
           className={tileClass}
-          subdomains={currentTiles.subdomains || "abc"}
+          {...(currentTiles.subdomains ? { subdomains: currentTiles.subdomains } : {})}
           maxZoom={currentTiles.maxZoom || 19}
         />
         <AutoInvalidateSize />
         <StrictSingleStepWheelZoom onZoomChange={handleRegisterZoomFunctions} />
         <LocationController onLocationFound={handleLocationFound} />
         <MapClickHandler onMapClick={onMapClick} />
+        <CorridorFlyController corridor={focusedCorridor} />
         <MapUpdater
           located={locatedListings}
           activePlace={activePlace}
@@ -1305,6 +1421,20 @@ export default function InteractiveLeafletCanvas({
           bottomInset={bottomInset}
         />
 
+        {activeCorridorRing && (
+          <Circle
+            center={[activeCorridorRing.lat, activeCorridorRing.lng]}
+            radius={activeCorridorRing.radiusKm * 1000}
+            pathOptions={{
+              color: "var(--accent)",
+              fillColor: "var(--accent)",
+              fillOpacity: 0.14,
+              weight: 2,
+              dashArray: highlightedCorridor && highlightedCorridor.id !== focusedCorridor?.id ? "5, 6" : undefined,
+            }}
+          />
+        )}
+
         {effectiveLocation && (
           <Marker position={[effectiveLocation.lat, effectiveLocation.lng]} icon={userLocationIcon}>
             <Popup className="lg-popup">
@@ -1316,7 +1446,24 @@ export default function InteractiveLeafletCanvas({
           </Marker>
         )}
 
-        {effectiveLocation && typeof radiusKm === "number" && radiusKm > 0 && (
+        {activeCommuteOrigin && typeof commuteRadiusKm === "number" && commuteRadiusKm > 0 && (
+          <>
+            <Marker position={[activeCommuteOrigin.lat, activeCommuteOrigin.lng]} icon={homePinIcon} zIndexOffset={900} />
+            <Circle
+              center={[activeCommuteOrigin.lat, activeCommuteOrigin.lng]}
+              radius={commuteRadiusKm * 1000}
+              pathOptions={{
+                color: "var(--accent-strong)",
+                fillColor: "var(--accent)",
+                fillOpacity: 0.1,
+                weight: 2,
+                dashArray: "7, 6",
+              }}
+            />
+          </>
+        )}
+
+        {effectiveLocation && typeof radiusKm === "number" && radiusKm > 0 && !(activeCommuteOrigin && commuteRadiusKm) && (
           <Circle
             center={[effectiveLocation.lat, effectiveLocation.lng]}
             radius={radiusKm * 1000}
@@ -1338,6 +1485,8 @@ export default function InteractiveLeafletCanvas({
           onHoverPlace={onHoverPlace}
           userLocation={effectiveLocation}
           isTechAtlas={isTechAtlas}
+          commuteOrigin={activeCommuteOrigin}
+          commuteRadiusKm={commuteRadiusKm}
         />
         <MapBoundsController onUserMoved={handleUserMoved} />
       </MapContainer>
@@ -1363,6 +1512,27 @@ export default function InteractiveLeafletCanvas({
 
       {isFxEnabled && activeWeatherFx && <WeatherAtmosphereOverlay weatherType={activeWeatherFx} />}
 
+      {/* LocaToGo signature Atmosphere HUD delight pill (positioned clear of the AI chat launcher) */}
+      {hubName && (
+        <button
+          type="button"
+          onClick={cycleWeather}
+          title="Toggle live atmosphere weather overlay"
+          className="glass elev-md focus-ring absolute bottom-7 right-24 z-[400] hidden items-center gap-2 rounded-full border border-line px-3 py-1.5 text-xs font-medium text-fg transition-ui hover:border-accent/50 motion-safe:active:scale-[0.98] sm:inline-flex"
+        >
+          <CloudRainIcon className={`size-3.5 ${activeWeatherFx && activeWeatherFx !== "clear" ? "text-accent-text" : "text-fg-subtle"}`} />
+          <span>{hubName}</span>
+          <span aria-hidden="true" className="text-fg-subtle">·</span>
+          <span className="font-mono text-[11px] text-fg-muted">
+            {activeWeatherFx === "rain"
+              ? "Light Rain"
+              : activeWeatherFx === "thunderstorm"
+                ? "Storm"
+                : "Clear Sky"}
+          </span>
+        </button>
+      )}
+
       <MapControls
         onZoomIn={() => zoomInRef.current?.()}
         onZoomOut={() => zoomOutRef.current?.()}
@@ -1377,4 +1547,3 @@ export default function InteractiveLeafletCanvas({
     </div>
   );
 }
-

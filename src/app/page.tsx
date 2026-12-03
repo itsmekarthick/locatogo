@@ -2,19 +2,10 @@ import type { Metadata } from "next";
 import "./landing-effects.css";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { LandingHero } from "@/components/landing-hero";
-import { LandingStats, LandingFeatures } from "@/components/landing-stats";
 import { PublicHeader } from "@/components/public-header";
 import { SiteFooter } from "@/components/site-footer";
 import { HowItWorks } from "@/components/landing/how-it-works";
-import { HubMarquee } from "@/components/landing/hub-marquee";
-import {
-  CtaBand,
-  FeaturedCompanies,
-  HubsByCountry,
-  Stories,
-  type FeaturedPlace,
-  type StoryItem,
-} from "@/components/landing/sections";
+import { CtaBand, PassportHubCards } from "@/components/landing/sections";
 import { GLOBAL_COUNTRIES, GLOBAL_TECH_HUBS } from "@/lib/constants/tech-hubs";
 import { loadLandingLive } from "@/lib/landing/data";
 
@@ -57,25 +48,15 @@ export const revalidate = 300;
 export default async function LandingPage() {
   const supabase = createSupabasePublicClient();
 
-  const [
-    { count: totalPlaces },
-    { data: featuredPlaces },
-    { data: blogs },
-  ] = await Promise.all([
+  const [{ count: totalPlaces }, { data: featuredPlaces }] = await Promise.all([
     supabase.from("listings").select("id", { count: "exact", head: true }).eq("status", "published").not("company_type", "is", null),
     supabase
       .from("listings")
-      .select("id, title, slug, short_description, locality, city, is_featured, verification_status, active_jobs_count")
+      .select("id, title")
       .eq("status", "published")
       .not("company_type", "is", null)
       .order("is_featured", { ascending: false })
-      .limit(6),
-    supabase
-      .from("blogs")
-      .select("id, title, slug, excerpt, cover_image_url, category, author_name, reading_time_minutes, published_at")
-      .eq("status", "published")
-      .order("published_at", { ascending: false })
-      .limit(3),
+      .limit(2),
   ]);
 
   const live = await loadLandingLive(supabase, { companies: totalPlaces ?? 0 });
@@ -100,7 +81,7 @@ export default async function LandingPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-surface-0 text-fg">
+    <div className="min-h-screen overflow-x-clip bg-surface-0 text-fg">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -162,24 +143,9 @@ export default async function LandingPage() {
         countryCount={countryCount}
       />
 
-      <section aria-label="Tech hubs worldwide" className="pb-4">
-        <p className="mb-6 px-4 text-center text-sm text-fg-subtle">
-          Mapped across {hubCount} hubs in {countryCount} countries
-        </p>
-        <HubMarquee hubs={searchHubs} />
-      </section>
+      <PassportHubCards tours={live.tours} />
 
-      <LandingStats companies={totalPlaces ?? null} roles={live.roles} freshers={live.facets.freshers} weekRoles={live.weekRoles} />
-
-      <LandingFeatures live={live} />
-
-      <HowItWorks hubNames={searchHubs.map((hub) => hub.name)} hubCount={hubCount} countryCount={countryCount} live={live} />
-
-      <HubsByCountry />
-
-      <FeaturedCompanies places={(featuredPlaces ?? []) as FeaturedPlace[]} />
-
-      <Stories stories={(blogs ?? []) as StoryItem[]} />
+      <HowItWorks hubCount={hubCount} countryCount={countryCount} live={live} />
 
       <CtaBand />
 

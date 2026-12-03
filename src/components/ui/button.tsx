@@ -6,11 +6,13 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const base =
-  "relative inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap font-semibold transition-ui focus-ring motion-safe:active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50";
+  "relative inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap font-semibold transition-ui focus-ring motion-safe:active:scale-[0.975] disabled:pointer-events-none disabled:opacity-50";
 
 const variants: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-accent-fg elev-sm hover:bg-accent-hover hover:elev-md dark:hover:elev-glow",
-  secondary: "border border-line-strong bg-surface-1 text-fg hover:bg-surface-3",
+  primary:
+    "surface-glaze bg-accent text-accent-fg hover:brightness-105 dark:hover:elev-glow",
+  secondary:
+    "border border-line-strong bg-surface-1 text-fg elev-sm hover:bg-surface-3 hover:border-line-strong",
   ghost: "text-fg-muted hover:bg-surface-3 hover:text-fg",
   danger: "bg-danger-solid text-white elev-sm hover:bg-danger-solid-hover",
 };

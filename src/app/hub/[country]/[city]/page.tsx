@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { GlobalTechExplorer, type UnifiedJob } from "@/components/global-tech-explorer";
 import { GLOBAL_TECH_HUBS, GLOBAL_COUNTRIES, matchesHub } from "@/lib/constants/tech-hubs";
 import { type CompanyDetail } from "@/components/company-detail-drawer";
@@ -89,16 +88,11 @@ export default async function HubPage({ params, searchParams }: Props) {
     notFound();
   }
 
-  let supabase: any;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const supabase = createSupabasePublicClient();
 
   // 1. Fetch companies and jobs for this hub and country
   const [
-    { count: totalCount },
+    { count: totalCount, error: totalCountError },
     { data: listingsData },
     { data: jobsData },
   ] = await Promise.all([
@@ -143,6 +137,8 @@ export default async function HubPage({ params, searchParams }: Props) {
       .limit(10000),
   ]);
 
+  if (totalCountError) console.error("[tech-atlas] Could not count public companies.", totalCountError);
+
   // Group jobs by listing_id
   const jobsByListing = new Map<string, any[]>();
   (jobsData || []).forEach((j: any) => {
@@ -171,7 +167,6 @@ export default async function HubPage({ params, searchParams }: Props) {
     tech_stack: l.tech_stack || [],
     founded_year: l.founded_year,
     active_jobs_count: l.active_jobs_count || (jobsByListing.get(l.id) || []).length,
-    jobs: jobsByListing.get(l.id) || [],
   }));
 
   const initialJobs: UnifiedJob[] = (jobsData || []).map((j: any) => {
@@ -239,7 +234,7 @@ export default async function HubPage({ params, searchParams }: Props) {
       <GlobalTechExplorer
         initialCompanies={companies}
         initialJobs={initialJobs}
-        totalDatabaseCompanies={totalCount || companies.length}
+        totalDatabaseCompanies={totalCount}
         currentHub={hub.id}
       />
 

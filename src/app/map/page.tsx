@@ -3,6 +3,7 @@ import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { GlobalTechExplorer, type UnifiedJob } from "@/components/global-tech-explorer";
 import { CompanyDetailDrawer, type CompanyDetail, type CompanyJob } from "@/components/company-detail-drawer";
 import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
+import { getPreloadedJobOverrides } from "@/lib/jobs/preloaded";
 
 import { GLOBAL_TECH_HUBS } from "@/lib/constants/tech-hubs";
 
@@ -60,7 +61,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
         {
           url: hub 
             ? `/api/og?title=${encodeURIComponent(hub.name)}%20Tech%20Atlas&category=Tech%20Hub&locality=${encodeURIComponent(hub.country)}`
-            : "/api/og?title=LocaToGo%20Tech%20Atlas&category=Global%20Directory&locality=19,000%2B%20Companies",
+            : "/api/og?title=LocaToGo%20Tech%20Atlas&category=Global%20Directory",
           width: 1200,
           height: 630,
           alt: title,
@@ -76,7 +77,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
       images: [
         hub 
           ? `/api/og?title=${encodeURIComponent(hub.name)}%20Tech%20Atlas&category=Tech%20Hub&locality=${encodeURIComponent(hub.country)}`
-          : "/api/og?title=LocaToGo%20Tech%20Atlas&category=Global%20Directory&locality=19,000%2B%20Companies",
+          : "/api/og?title=LocaToGo%20Tech%20Atlas&category=Global%20Directory",
       ],
     },
   };
@@ -111,7 +112,7 @@ export default async function Home({ searchParams }: Props) {
 
   // 1. Get exact total count, all active jobs (bypassing PostgREST 1000-row cap via parallel ranges), and listings in parallel
   const [
-    { count: totalTechCount },
+    { count: totalTechCount, error: totalTechCountError },
     jobsPage1,
     jobsPage2,
     jobsPage3,
@@ -242,6 +243,8 @@ export default async function Home({ searchParams }: Props) {
       .range(2000, 2999),
   ]);
 
+  if (totalTechCountError) console.error("[tech-atlas] Could not count public companies.", totalTechCountError);
+
   const rawJobs = [
     ...(jobsPage1.data || []),
     ...(jobsPage2.data || []),
@@ -289,7 +292,6 @@ export default async function Home({ searchParams }: Props) {
       founded_year: l.founded_year,
       active_jobs_count: accurateJobCount,
       country_code: l.country_code || "IN",
-      jobs: compJobs,
     };
   });
 
@@ -308,6 +310,7 @@ export default async function Home({ searchParams }: Props) {
       location_name: j.location_name || "Remote",
       workplace_type: (j.workplace_type || "hybrid") as "on_site" | "hybrid" | "remote",
       experience_level: j.experience_level || "mid",
+      preloaded_fields: getPreloadedJobOverrides(j),
       role_category: j.role_category ?? null,
       role_level: j.role_level ?? null,
       is_fresher: Boolean(j.is_fresher),
@@ -332,7 +335,7 @@ export default async function Home({ searchParams }: Props) {
       <GlobalTechExplorer
         initialCompanies={initialCompanies}
         initialJobs={initialJobs}
-        totalDatabaseCompanies={totalTechCount || 19095}
+        totalDatabaseCompanies={totalTechCount}
         knownHubCounts={KNOWN_HUB_COUNTS}
         currentHub={params.hub || "bengaluru"}
         initialType={params.type || "all"}
@@ -344,7 +347,7 @@ export default async function Home({ searchParams }: Props) {
       <section className="sr-only" aria-label="Global Tech Atlas Directory Index">
         <h1>LocaToGo — Global Tech Atlas &amp; Startup Directory</h1>
         <p>
-          Interactive directory and live ecosystem map of over 19,000+ verified technology companies,
+          Interactive directory and live ecosystem map of technology companies,
           MNC Global Capability Centers (GCCs), artificial intelligence labs, SaaS enterprises, and funded startups
           with real-time verified hiring positions.
         </p>

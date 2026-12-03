@@ -1,3 +1,5 @@
+import type { PreloadedJobOverrides } from "@/lib/jobs/preloaded";
+
 export type TechHub = {
   id: string;
   name: string;
@@ -36,8 +38,8 @@ export type UnifiedJob = {
   id: string;
   title: string;
   department?: string | null;
-  location_name: string;
-  workplace_type: "on_site" | "hybrid" | "remote";
+  location_name: string | null;
+  workplace_type: "on_site" | "hybrid" | "remote" | null;
   experience_level?: string | null;
   salary_range?: string | null;
   apply_url: string;
@@ -54,6 +56,7 @@ export type UnifiedJob = {
   role_category?: string | null;
   role_level?: string | null;
   is_fresher?: boolean;
+  preloaded_fields?: PreloadedJobOverrides;
 };
 
 export const GLOBAL_TECH_HUBS: TechHub[] = [

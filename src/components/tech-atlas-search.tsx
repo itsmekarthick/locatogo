@@ -13,10 +13,12 @@ export type TechAtlasSearchProps = {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   companies: CompanyDetail[];
+  isSearchingServer?: boolean;
+  serverSearchFailed?: boolean;
   selectedHub: TechHub;
   onSelectCompany: (company: CompanyDetail, targetHub?: TechHub) => void;
   onSelectHub?: (hub: TechHub) => void;
-  totalDatabaseCompanies?: number;
+  totalDatabaseCompanies?: number | null;
   className?: string;
 };
 
@@ -319,18 +321,17 @@ export function TechAtlasSearch({
   searchQuery,
   onSearchChange,
   companies,
+  isSearchingServer = false,
+  serverSearchFailed = false,
   selectedHub,
   onSelectCompany,
   onSelectHub,
-  totalDatabaseCompanies = 19095,
+  totalDatabaseCompanies = null,
   className = "",
 }: TechAtlasSearchProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [filterScope, setFilterScope] = useState<"all" | "hub" | "hiring">("all");
-  const [serverResults, setServerResults] = useState<CompanyDetail[]>([]);
-  const [isSearchingServer, setIsSearchingServer] = useState(false);
-
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -359,75 +360,12 @@ export function TechAtlasSearch({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Server-side search debounced (queries full 19,095 DB)
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q || q.length < 2) {
-      setServerResults([]);
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      setIsSearchingServer(true);
-      try {
-        const res = await fetch(`/api/tech-atlas/companies?q=${encodeURIComponent(q)}&limit=150`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.companies && Array.isArray(data.companies)) {
-            const parsed: CompanyDetail[] = data.companies.map((l: any) => ({
-              id: l.id,
-              title: l.title,
-              slug: l.slug,
-              short_description: l.short_description,
-              address_line_1: l.address_line_1,
-              locality: l.locality,
-              city: l.city,
-              latitude: l.latitude,
-              longitude: l.longitude,
-              website: l.website,
-              careers_url: l.careers_url,
-              company_type: l.company_type || "product_saas",
-              funding_stage: l.funding_stage || "Product",
-              employee_range: l.employee_range,
-              tech_stack: l.tech_stack || [],
-              founded_year: l.founded_year,
-              active_jobs_count: l.active_jobs_count || 0,
-              jobs: [],
-            }));
-            setServerResults(parsed);
-          }
-        }
-      } catch {
-        // Fallback to local memory
-      } finally {
-        setIsSearchingServer(false);
-      }
-    }, 250);
-
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
-  // Combine and deduplicate local memory + server search results
   const rankedResults = useMemo(() => {
     const q = searchQuery.trim();
     if (!q) return [];
 
     const pool = new Map<string, CompanyDetail>();
-    // Add local memory companies
     companies.forEach((c) => pool.set(c.id, c));
-    // Merge server results while preserving rich local job data and localized counts
-    serverResults.forEach((c) => {
-      const existing = pool.get(c.id);
-      if (existing) {
-        pool.set(c.id, {
-          ...c,
-          active_jobs_count: existing.active_jobs_count,
-          jobs: existing.jobs && existing.jobs.length > 0 ? existing.jobs : c.jobs,
-        });
-      } else {
-        pool.set(c.id, c);
-      }
-    });
 
     const scoredList: { company: CompanyDetail; score: number; targetHub: TechHub }[] = [];
 
@@ -448,7 +386,7 @@ export function TechAtlasSearch({
     scoredList.sort((a, b) => b.score - a.score);
 
     return scoredList.slice(0, 25);
-  }, [searchQuery, companies, serverResults, selectedHub.id, filterScope]);
+  }, [searchQuery, companies, selectedHub.id, filterScope]);
 
   // Reset highlight index when results change
   useEffect(() => {
@@ -518,6 +456,7 @@ export function TechAtlasSearch({
           aria-controls={listboxId}
           aria-autocomplete="list"
           aria-label="Search companies, tech stack and roles"
+          maxLength={120}
           value={searchQuery}
           onChange={(e) => {
             onSearchChange(e.target.value);
@@ -525,7 +464,7 @@ export function TechAtlasSearch({
           }}
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder={`Search ${totalDatabaseCompanies.toLocaleString()}+ companies, tech stack (React, Python), roles...`}
+          placeholder="Search companies, tech stack (React, Python), roles..."
           className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm font-medium text-fg outline-none placeholder:text-fg-subtle sm:py-2.5 pointer-coarse:py-3"
         />
 
@@ -539,7 +478,6 @@ export function TechAtlasSearch({
               type="button"
               onClick={() => {
                 onSearchChange("");
-                setServerResults([]);
                 inputRef.current?.focus();
               }}
               aria-label="Clear search"
@@ -594,6 +532,12 @@ export function TechAtlasSearch({
               <span className="shrink-0 font-mono text-[10px] text-fg-subtle">{rankedResults.length} matches</span>
             )}
           </div>
+
+          {serverSearchFailed && searchQuery.trim().length >= 2 && (
+            <p role="status" className="px-1 pb-2 text-xs text-warning">
+              Search is unavailable. Showing loaded companies only.
+            </p>
+          )}
 
           <div ref={listRef} id={listboxId} role="listbox" aria-label="Search results" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
             {rankedResults.length === 0 ? (
@@ -733,7 +677,11 @@ export function TechAtlasSearch({
               <span><kbd className="rounded bg-surface-3 px-1 py-0.5 font-mono">esc</kbd> close</span>
             </div>
             <span className="truncate">
-              Database: <strong className="font-semibold text-fg-muted">{totalDatabaseCompanies.toLocaleString()}</strong> verified companies
+              {totalDatabaseCompanies === null ? (
+                "Company count unavailable"
+              ) : (
+                <>Indexed companies: <strong className="font-semibold text-fg-muted">{totalDatabaseCompanies.toLocaleString()}</strong></>
+              )}
             </span>
           </div>
         </div>

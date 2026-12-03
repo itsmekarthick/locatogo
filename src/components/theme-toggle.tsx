@@ -27,7 +27,13 @@ function ThemeButton({ className = "" }: { className?: string }) {
       label={`Switch to ${next} mode`}
       variant="secondary"
       className={className}
-      onClick={() => applyTheme(next)}
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        applyTheme(next, {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+        });
+      }}
     >
       <ThemeIcon showSun={theme === "dark"} />
     </IconButton>

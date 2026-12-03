@@ -21,6 +21,7 @@ import { HeartButton } from "@/components/explorer/heart-button";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { generateUberRideLink } from "@/lib/services/transit-links";
 import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
+import type { CompanyJob } from "@/lib/jobs/preloaded";
 import "@/components/explorer/explorer.css";
 import type { PlaceListing } from "@/components/modern-directory-explorer";
 import { cn } from "@/lib/utils/cn";
@@ -30,17 +31,7 @@ const LocationMap = dynamic(() => import("@/components/interactive-leaflet-canva
   loading: () => <Skeleton className="h-full w-full rounded-none" />,
 });
 
-export type CompanyJob = {
-  id: string;
-  title: string;
-  department?: string | null;
-  location_name: string;
-  workplace_type: "on_site" | "hybrid" | "remote";
-  experience_level?: string | null;
-  salary_range?: string | null;
-  apply_url: string;
-  posted_at?: string | null;
-};
+export type { CompanyJob } from "@/lib/jobs/preloaded";
 
 export type CompanyDetail = {
   id: string;
@@ -262,7 +253,34 @@ export function CompanyDetailDrawer({
       side="responsive"
       width="38rem"
       flush
+      className="md:my-3 md:mr-3 md:h-[calc(100dvh-1.5rem)] md:rounded-2xl md:border-line-strong"
       onBodyScroll={onBodyScroll}
+      footer={
+        <div className="flex w-full items-center justify-between gap-2 bg-[var(--glass)] backdrop-blur-xl">
+          <div className="flex flex-wrap items-center gap-2">
+            {shown.careers_url && (
+              <a href={shown.careers_url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ size: "sm" })}>
+                Careers portal
+                <ArrowUpRightIcon className="size-3.5" />
+              </a>
+            )}
+            {shown.website && (
+              <a href={shown.website} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+                Website
+                <ArrowUpRightIcon className="size-3.5" />
+              </a>
+            )}
+          </div>
+          <Link
+            href={`/company/${shown.slug}`}
+            target="_blank"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+          >
+            Full profile
+            <ArrowUpRightIcon className="size-3.5" />
+          </Link>
+        </div>
+      }
       header={
         <div className="flex items-center gap-2">
           <span
@@ -287,10 +305,14 @@ export function CompanyDetailDrawer({
         </div>
       }
     >
-      <div className="relative h-32 overflow-hidden bg-gradient-to-br from-accent-100 to-accent-50 dark:from-accent-900/60 dark:to-accent-950">
+      <div className="relative h-32 overflow-hidden bg-gradient-to-br from-accent-100/90 via-surface-3 to-accent-50 dark:from-accent-950/90 dark:via-surface-2 dark:to-surface-1">
         <div ref={coverRef} className="absolute inset-x-0 -top-12 bottom-0 will-change-transform">
-          <div aria-hidden="true" className="ex-dots absolute inset-0 opacity-60" />
-          <BuildingIcon aria-hidden="true" className="absolute right-6 top-14 size-28 text-accent-text opacity-10" />
+          <div aria-hidden="true" className="ex-dots absolute inset-0 opacity-55" />
+          <div
+            aria-hidden="true"
+            className="absolute -right-8 -top-6 size-48 rounded-full bg-accent/15 blur-2xl"
+          />
+          <BuildingIcon aria-hidden="true" className="absolute right-6 top-14 size-28 text-accent-text opacity-[0.09]" />
         </div>
       </div>
 
@@ -448,11 +470,15 @@ export function CompanyDetailDrawer({
             </div>
           ) : filteredJobs.length > 0 ? (
             <div className="space-y-3">
-              {filteredJobs.map((job) => {
-                const badge = WORKPLACE_BADGE[job.workplace_type] ?? WORKPLACE_BADGE.on_site;
+              {filteredJobs.map((job, idx) => {
+                const badge = job.workplace_type ? WORKPLACE_BADGE[job.workplace_type] ?? WORKPLACE_BADGE.on_site : WORKPLACE_BADGE.on_site;
                 const local = jobMatchesLocation(job.location_name, companyCity);
                 return (
-                  <article key={job.id} className="space-y-3 rounded-2xl border border-line bg-surface-1 p-4 transition-colors duration-200 hover:border-line-strong">
+                  <article
+                    key={job.id}
+                    style={{ "--i": Math.min(idx, 6) } as React.CSSProperties}
+                    className="motion-blur-in space-y-3 rounded-2xl border border-line bg-surface-1 p-4 transition-colors duration-200 hover:border-line-strong"
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h4 className="font-display text-base font-semibold tracking-tight text-fg">{job.title}</h4>

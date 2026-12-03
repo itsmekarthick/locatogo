@@ -44,6 +44,26 @@ Migration `202611010001_job_role_facets.sql` adds `role_category`, `role_level` 
 - **Explorer:** `useJobFacets` fetches counts for the current hub and filters (debounced, aborted when superseded, cached, previous answer kept while loading). With any role filter on, a company stays on the map and in the list only if it has at least one matching role, and its role count shows the matching roles. Filters live in the URL as `level`, `work`, `role` and `freshers`; the old `workplace` parameter is still read. The Freshers switch sits in the header on large screens and in the filters sheet everywhere.
 - **Freshers:** intern and entry roles, plus titles that say fresher, graduate, trainee, campus or 0-2 years.
 
+## Tech Atlas rendering and providers
+
+- The company sidebar uses a measured, overscanned virtual window rather than mounting every row. Pin hover only highlights a mounted row and does not change the list position; card hover highlights a visible pin without moving the map. Arrow keys move between focused rows.
+- Loaded, valid points are clustered without a marker cap. Cluster counts include hiring status; clusters that cannot expand within the map's maximum zoom open a paginated list of colocated companies or places. Selection can display an individual pin over a cluster.
+- The Atlas still starts from a bounded global sample and may fetch one additional page when navigating to a sparsely loaded hub. Search can add matching records. Consequently, map, sidebar, filters, and their displayed counts represent **loaded companies**, not the complete indexed dataset. The paginated company API alone does not make the explorer server-paginated. Viewport-backed clustering and server-side, filter-consistent list/job pagination remain necessary before claiming complete coverage or eliminating the large initial payload.
+- The search footer separately shows the public indexed-company count when its query succeeds and reports it as unavailable on failure; it does not substitute a fixed estimate.
+- Public Atlas entry points and the company search endpoint use an anonymous Supabase client, so their reads are subject to public RLS rather than a visitor's session or the service role.
+- Company-job data is serialized once and indexed by listing in the client for drawer preloading. Sparse original-field overrides preserve nullable values where the jobs board applies display defaults.
+- Logos use website domains before name-based brand matches, render initials while loading, and share a bounded per-process cache. The fixed upstream may return missing or transient failures; this is not a durable storage/ingestion pipeline.
+
+Map tile settings are public build-time variables because Next.js embeds them in the client bundle. Configure each custom URL together with its required attribution:
+
+| Style | URL | Attribution |
+| --- | --- | --- |
+| Street | `NEXT_PUBLIC_MAP_TILE_URL` | `NEXT_PUBLIC_MAP_TILE_ATTRIBUTION` |
+| Dark | `NEXT_PUBLIC_MAP_DARK_TILE_URL` | `NEXT_PUBLIC_MAP_DARK_TILE_ATTRIBUTION` |
+| Satellite | `NEXT_PUBLIC_MAP_SATELLITE_TILE_URL` | `NEXT_PUBLIC_MAP_SATELLITE_TILE_ATTRIBUTION` |
+
+With no custom configuration, street tiles use OpenStreetMap, dark mode applies a CSS treatment to those tiles, and satellite uses Esri imagery. Docker accepts the same names as build arguments. Deployments must choose a tile service and attribution appropriate for their traffic and provider terms.
+
 ## Landing page
 
 The marketing landing page (`src/app/page.tsx`, revalidated hourly) has no hand-typed numbers. `loadLandingLive` in `src/lib/landing/data.ts` reads everything the page shows in one pass: global and per-hub role counts through `tech_atlas_job_facets`, the top companies of six hubs, roles posted in the last 24 hours and seven days, a few real fresher roles from tech role types (one per company, emoji stripped from company names), and a sample match. The sample match runs the same `rankJobs` scorer as a real resume (a fixed machine learning profile in Bengaluru, scored against up to 5,000 open Bengaluru and remote roles) and is labelled "Sample profile" in the UI.

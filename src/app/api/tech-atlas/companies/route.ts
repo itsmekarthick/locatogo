@@ -1,33 +1,38 @@
 import { NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { z } from "zod";
 import { hubCityTerms } from "@/lib/constants/tech-hubs";
+import { containsLiteralRegex } from "@/lib/supabase/postgrest-filter";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
+
+const pageParameter = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(0).max(10_000));
+const limitParameter = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(10_000));
+const paramsSchema = z.object({
+  page: pageParameter.optional(),
+  limit: limitParameter.optional(),
+  q: z.string().trim().max(120).refine((value) => !/[\u0000-\u001f\u007f]/.test(value)).optional(),
+  hub: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{1,40}$/).optional(),
+  country: z.string().trim().toUpperCase().regex(/^(?:[A-Z]{2}|ALL)$/).optional(),
+  stage: z.string().trim().max(60).optional(),
+  type: z.string().trim().max(60).optional(),
+});
 
 export async function GET(request: Request) {
+  const parsed = paramsSchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid company filters." }, { status: 400 });
+
+  const { page = 0, q, hub, country, stage, type } = parsed.data;
+  const limit = Math.min(parsed.data.limit ?? 500, 1000);
+
   try {
-    const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get("page") || "0", 10);
-    const rawLimit = parseInt(searchParams.get("limit") || "500", 10);
-    const limit = Math.min(rawLimit, 1000); // Protect against runaway payload queries
-    const search = searchParams.get("q") || "";
-    const stage = searchParams.get("stage") || "";
-    const hub = searchParams.get("hub") || "";
-    const type = searchParams.get("type") || "";
-
-    let supabase: SupabaseClient;
-    try {
-      supabase = createSupabaseAdminClient();
-    } catch {
-      supabase = await createSupabaseServerClient();
-    }
-
+    const supabase = createSupabasePublicClient();
     let query = supabase
       .from("listings")
       .select(`
         id,
         title,
         slug,
+        short_description,
+        address_line_1,
         locality,
         city,
         latitude,
@@ -36,67 +41,66 @@ export async function GET(request: Request) {
         careers_url,
         company_type,
         funding_stage,
+        employee_range,
+        tech_stack,
+        founded_year,
         active_jobs_count,
         country_code
-      `)
+      `, { count: "exact" })
       .eq("status", "published")
       .not("company_type", "is", null)
       .not("latitude", "is", null)
       .not("longitude", "is", null);
 
-    const country = searchParams.get("country") || "";
-    if (country && country !== "all" && country !== "ALL") {
-      query = query.eq("country_code", country.toUpperCase());
-    }
+    if (country && country !== "ALL") query = query.eq("country_code", country);
 
-    if (hub) {
+    if (hub && hub !== "all") {
       const terms = hubCityTerms(hub);
       if (terms.length === 1) query = query.ilike("city", `%${terms[0]}%`);
-      else if (terms.length > 1) query = query.or(terms.map((term) => `city.ilike.%${term}%`).join(","));
+      else if (terms.length > 1) {
+        query = query.or(terms.map((term) => `city.imatch.${containsLiteralRegex(term)}`).join(","));
+      }
     }
 
-    if (search.trim()) {
-      const q = search.trim();
+    if (q) {
+      const pattern = containsLiteralRegex(q);
       query = query.or(
-        `title.ilike.%${q}%,locality.ilike.%${q}%,city.ilike.%${q}%,short_description.ilike.%${q}%`
+        `title.imatch.${pattern},locality.imatch.${pattern},city.imatch.${pattern},short_description.imatch.${pattern}`,
       );
     }
-
-    if (stage && stage !== "all") {
-      query = query.eq("funding_stage", stage);
-    }
-
-    if (type && type !== "all") {
-      query = query.eq("company_type", type);
-    }
-
-    query = query.order("active_jobs_count", { ascending: false }).order("id", { ascending: true });
+    if (stage && stage !== "all") query = query.eq("funding_stage", stage);
+    if (type && type !== "all") query = query.eq("company_type", type);
 
     const from = page * limit;
-    const to = from + limit - 1;
+    const result = await query
+      .order("active_jobs_count", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(from, from + limit - 1);
 
-    const { data: companies, count, error } = await query.range(from, to);
-
-    if (error) throw error;
-
-    return NextResponse.json(
-      {
-        companies: companies || [],
-        page,
-        limit,
-        total: count,
-      },
-      {
-        headers: {
-          "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
-        },
+    if (result.error?.code === "PGRST103" && from > 0) {
+      const firstPage = await query.range(0, 0);
+      if (!firstPage.error && firstPage.count !== null) {
+        return NextResponse.json(
+          { companies: [], page, limit, total: firstPage.count, hasMore: false },
+          { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } },
+        );
       }
-    );
-  } catch (err) {
-    console.error("[Tech Atlas Companies API Error]:", err);
+      console.error("[tech-atlas companies] Could not count public listings.", firstPage.error);
+      return NextResponse.json({ error: "Could not load companies." }, { status: 500 });
+    }
+
+    if (result.error || result.count === null) {
+      console.error("[tech-atlas companies] Could not query public listings.", result.error);
+      return NextResponse.json({ error: "Could not load companies." }, { status: 500 });
+    }
+
+    const companies = result.data ?? [];
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to fetch tech companies" },
-      { status: 500 }
+      { companies, page, limit, total: result.count, hasMore: from + companies.length < result.count },
+      { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } },
     );
+  } catch (error) {
+    console.error("[tech-atlas companies] Could not query public listings.", error);
+    return NextResponse.json({ error: "Could not load companies." }, { status: 500 });
   }
 }

@@ -3,93 +3,85 @@
 import { BrandLogo } from "@/components/brand-logo";
 
 export function MapCanvasSkeleton({
-  title = "Initializing Map Engine...",
-  subtitle = "Calibrating geospatial coordinates...",
+  title = "Loading map tiles…",
 }: {
   title?: string;
   subtitle?: string;
 }) {
   return (
-    <div role="status" aria-live="polite" className="relative flex h-full min-h-[400px] w-full select-none flex-col items-center justify-center overflow-hidden bg-surface-1 text-fg">
+    <div role="status" aria-live="polite" className="relative h-full min-h-[400px] w-full select-none overflow-hidden bg-surface-0 text-fg">
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.04] dark:opacity-[0.08]"
+        className="pointer-events-none absolute inset-0 opacity-[0.04] dark:opacity-[0.07]"
         style={{
           backgroundImage: `
             linear-gradient(to right, currentColor 1px, transparent 1px),
             linear-gradient(to bottom, currentColor 1px, transparent 1px)
           `,
-          backgroundSize: "40px 40px",
+          backgroundSize: "48px 48px",
         }}
       />
-
-      <div className="relative flex items-center justify-center mb-8">
-        <div className="absolute size-48 rounded-full border-2 border-accent/20 motion-safe:animate-ping" style={{ animationDuration: '2s' }} />
-        <div className="absolute size-32 rounded-full border-2 border-accent/30 motion-safe:animate-ping" style={{ animationDuration: '2s', animationDelay: '0.4s' }} />
-        <div className="absolute size-20 rounded-full border-2 border-accent/40 motion-safe:animate-ping" style={{ animationDuration: '2s', animationDelay: '0.8s' }} />
-
-        <div className="relative flex size-14 items-center justify-center rounded-2xl border border-line bg-surface-2 elev-lg">
-          <BrandLogo size={28} className="motion-safe:animate-pulse" />
-        </div>
-      </div>
-
-      <div className="z-10 flex flex-col items-center space-y-1.5 text-center">
-        <h3 className="text-sm font-semibold tracking-tight text-fg">
-          {title}
-        </h3>
-        <p className="text-[11px] text-fg-subtle">
-          {subtitle}
-        </p>
+      <div className="glass elev-md absolute bottom-6 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-fg-muted">
+        <span className="size-2 rounded-full bg-accent motion-safe:animate-pulse" />
+        {title}
       </div>
     </div>
   );
 }
 
+/** Non-blocking app-shell skeleton: renders immediately instead of a full-screen splash loader. */
 export function TechAtlasSkeleton() {
   return (
-    <div role="status" aria-live="polite" className="relative flex h-dvh w-full select-none flex-col items-center justify-center overflow-hidden bg-surface-0 font-sans text-fg antialiased">
-      {/* Background Matrix */}
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.03] dark:opacity-[0.05]"
-        style={{
-          backgroundImage: `
-            linear-gradient(to right, currentColor 1px, transparent 1px),
-            linear-gradient(to bottom, currentColor 1px, transparent 1px)
-          `,
-          backgroundSize: "64px 64px",
-        }}
-      />
-
-      <div className="relative flex items-center justify-center mb-10 z-10">
-        {/* Radar Waves */}
-        <div className="absolute size-64 rounded-full border border-accent/10 motion-safe:animate-ping" style={{ animationDuration: '2.5s' }} />
-        <div className="absolute size-48 rounded-full border border-accent/20 motion-safe:animate-ping" style={{ animationDuration: '2.5s', animationDelay: '0.5s' }} />
-        <div className="absolute size-32 rounded-full border-2 border-accent/30 motion-safe:animate-ping" style={{ animationDuration: '2.5s', animationDelay: '1s' }} />
-
-        {/* Central Modern Logo Core */}
-        <div className="relative size-24 rounded-full bg-gradient-to-br from-accent/40 to-transparent p-[2px] backdrop-blur-xl">
-          <div className="relative flex size-full items-center justify-center overflow-hidden rounded-full bg-surface-2">
-            {/* Inner ambient glow */}
-            <div className="absolute right-0 top-0 size-20 -translate-y-1/3 translate-x-1/3 rounded-full bg-accent opacity-40 blur-[24px] motion-safe:animate-pulse" />
-
-            <div className="relative z-10 flex size-16 items-center justify-center">
-              <BrandLogo size={48} className="motion-safe:animate-pulse" />
-            </div>
-          </div>
-
-          {/* Orbiting Satellite Dot */}
-          <div className="absolute left-0 top-0 size-full motion-safe:animate-[spin_2s_linear_infinite]">
-            <div className="absolute left-1/2 top-0 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent" />
-          </div>
+    <div role="status" aria-live="polite" className="flex h-dvh w-full flex-col overflow-hidden bg-surface-0 font-sans text-fg antialiased">
+      {/* Top command bar shell */}
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-[var(--glass)] px-4 backdrop-blur-xl">
+        <BrandLogo size={28} />
+        <div className="h-9 w-36 rounded-xl bg-surface-3/80 motion-safe:animate-pulse" />
+        <div className="hidden h-9 flex-1 rounded-xl bg-surface-3/70 motion-safe:animate-pulse md:block" />
+        <div className="ml-auto flex items-center gap-2">
+          <div className="hidden h-9 w-48 rounded-full bg-surface-3/80 motion-safe:animate-pulse md:block" />
+          <div className="size-9 rounded-full bg-surface-3/80 motion-safe:animate-pulse" />
         </div>
       </div>
 
-      <div className="z-10 flex flex-col items-center space-y-2 text-center">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
-          <span className="animate-brand-reveal">LocaToGo<span className="text-accent-text">.</span></span>
-        </h1>
-        <div className="flex items-center gap-2 text-xs font-semibold text-fg-subtle">
-          <span className="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" />
-          Synchronizing Global Directory...
+      {/* Full-bleed map canvas + floating left drawer skeleton */}
+      <div className="relative flex-1 overflow-hidden">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.04] dark:opacity-[0.07]"
+          style={{
+            backgroundImage: `
+              linear-gradient(to right, currentColor 1px, transparent 1px),
+              linear-gradient(to bottom, currentColor 1px, transparent 1px)
+            `,
+            backgroundSize: "56px 56px",
+          }}
+        />
+
+        <div className="absolute inset-y-3 left-3 hidden w-[25.5rem] flex-col gap-3 rounded-2xl border border-line bg-[var(--glass)] p-4 backdrop-blur-xl lg:flex">
+          <div className="space-y-2">
+            <div className="h-5 w-44 rounded-lg bg-surface-3 motion-safe:animate-pulse" />
+            <div className="h-3.5 w-60 rounded-lg bg-surface-3/70 motion-safe:animate-pulse" />
+          </div>
+          <div className="flex gap-2">
+            <div className="h-7 w-24 rounded-full bg-surface-3 motion-safe:animate-pulse" />
+            <div className="h-7 w-28 rounded-full bg-surface-3/70 motion-safe:animate-pulse" />
+          </div>
+          <div className="mt-2 space-y-3">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 rounded-xl border border-line/60 bg-surface-1/60 p-3">
+                <div className="size-10 shrink-0 rounded-xl bg-surface-3 motion-safe:animate-pulse" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-32 rounded bg-surface-3 motion-safe:animate-pulse" />
+                  <div className="h-3 w-44 rounded bg-surface-3/70 motion-safe:animate-pulse" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Non-blocking status pill */}
+        <div className="glass elev-md absolute bottom-6 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-line px-4 py-2 text-xs font-medium text-fg-muted">
+          <span className="size-2 rounded-full bg-accent motion-safe:animate-pulse" />
+          Hydrating live atlas…
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/react";
-import { DM_Sans, Outfit } from "next/font/google";
+import { DM_Sans, JetBrains_Mono, Outfit } from "next/font/google";
 import "./globals.css";
 
 const bodyFont = DM_Sans({
@@ -14,14 +14,19 @@ const displayFont = Outfit({
   subsets: ["latin"],
 });
 
+const monoFont = JetBrains_Mono({
+  variable: "--font-mono-code",
+  subsets: ["latin"],
+});
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#070b13" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f5f0" },
+    { media: "(prefers-color-scheme: dark)", color: "#080e1a" },
   ],
 };
 
@@ -87,7 +92,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
       lang="en"
       suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${bodyFont.variable} ${displayFont.variable} h-full antialiased`}
+      className={`${bodyFont.variable} ${displayFont.variable} ${monoFont.variable} h-full antialiased`}
     >
       <head>
         <script

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { GlobalTechExplorer } from "@/components/global-tech-explorer";
 import {
   GLOBAL_TECH_HUBS,
@@ -13,6 +12,7 @@ import {
   type UnifiedJob,
 } from "@/lib/constants/tech-hubs";
 import { type CompanyDetail, type CompanyJob } from "@/components/company-detail-drawer";
+import { getPreloadedJobOverrides } from "@/lib/jobs/preloaded";
 import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
 
 export async function generateStaticParams() {
@@ -113,12 +113,7 @@ export default async function HubDirectoryPage({ params }: Props) {
     (h) => h.id === slug || h.name.toLowerCase() === slug
   );
 
-  let supabase: any;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const supabase = createSupabasePublicClient();
 
   // 1. If not a tech hub, check if this is a direct place or company slug
   if (!hub) {
@@ -144,7 +139,7 @@ export default async function HubDirectoryPage({ params }: Props) {
 
   // 2. Fetch all listings and active jobs in parallel (bypassing PostgREST 1000 limit with deterministic tie-breakers)
   const [
-    { count: totalTechCount },
+    { count: totalTechCount, error: totalTechCountError },
     jobsPage1,
     jobsPage2,
     jobsPage3,
@@ -311,6 +306,8 @@ export default async function HubDirectoryPage({ params }: Props) {
       .range(5000, 5999),
   ]);
 
+  if (totalTechCountError) console.error("[tech-atlas] Could not count public companies.", totalTechCountError);
+
   const rawJobs = [
     ...(jobsPage1.data || []),
     ...(jobsPage2.data || []),
@@ -364,7 +361,6 @@ export default async function HubDirectoryPage({ params }: Props) {
       tech_stack: l.tech_stack || [],
       founded_year: l.founded_year,
       active_jobs_count: accurateJobCount,
-      jobs: compJobs,
     };
   });
 
@@ -382,6 +378,7 @@ export default async function HubDirectoryPage({ params }: Props) {
       location_name: j.location_name || "Remote",
       workplace_type: (j.workplace_type || "hybrid") as "on_site" | "hybrid" | "remote",
       experience_level: j.experience_level || "mid",
+      preloaded_fields: getPreloadedJobOverrides(j),
       salary_range: j.salary_range,
       apply_url: j.apply_url,
       company_careers_url: comp?.careers_url || comp?.website || null,
@@ -406,7 +403,7 @@ export default async function HubDirectoryPage({ params }: Props) {
       <GlobalTechExplorer
         initialCompanies={initialCompanies}
         initialJobs={initialJobs}
-        totalDatabaseCompanies={totalTechCount || 19095}
+        totalDatabaseCompanies={totalTechCount}
         currentHub={hub.id}
         knownHubCounts={KNOWN_HUB_COUNTS}
       />

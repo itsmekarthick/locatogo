@@ -3,10 +3,17 @@
 
 .leaflet-container {
   font-family: inherit;
-  background: var(--surface-3);
+  background: var(--surface-0);
 }
 
-/* Tiles follow the app theme. The invert filter softens harsh OSM whites in dark mode. */
+/* LocaToGo signature basemap toning: warm parchment Voyager Atlas (light) & crisp midnight-slate (dark). */
+.leaflet-layer.leaflet-atlas-light {
+  filter: saturate(0.78) sepia(0.08) brightness(1.01) contrast(0.97);
+}
+.leaflet-layer.leaflet-atlas-dark {
+  filter: invert(1) hue-rotate(180deg) saturate(0.32) brightness(0.87) contrast(1.06);
+}
+/* Fallback for custom inverted OSM tiles if configured via env. */
 .leaflet-layer.leaflet-dark-tiles {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.7);
 }
@@ -94,10 +101,23 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+.lg-pin__icon > *,
+.lg-dot > * {
+  grid-area: 1 / 1;
+}
+.lg-pin__initials {
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+.lg-pin__logo {
+  opacity: 1;
+}
 .lg-pin__icon img {
   width: 16px;
   height: 16px;
   border-radius: 4px;
+  background: var(--surface-1);
   object-fit: contain;
 }
 .lg-pin__icon svg {
@@ -154,59 +174,84 @@
   transform: translateX(-50%) rotate(45deg);
 }
 
-/* Compact dot for the zoomed-out overview */
+/* Tactile squircle brand pin for zoomed-out overview */
 .lg-dot {
+  position: relative;
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  border: 2px solid var(--accent);
-  border-radius: 9999px;
-  background: var(--surface-2);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-1);
   box-shadow: var(--elev-md);
   cursor: pointer;
   transition:
     transform var(--dur-fast) var(--ease-spring),
-    border-color var(--dur-fast) var(--ease-standard);
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
   animation: lg-pin-in var(--dur-base) var(--ease-emphasized) backwards;
 }
 .lg-dot img {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 1px;
   object-fit: contain;
 }
+.lg-dot .lg-pin__initials {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent-text);
+}
 .lg-dot svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   color: var(--accent-text);
 }
 .lg-dot:hover,
 .lg-dot.is-highlighted {
-  transform: scale(1.3);
-  border-color: var(--success);
+  transform: translateY(-2px) scale(1.18);
+  border-color: var(--accent);
+  box-shadow: var(--elev-lg);
+  z-index: 50;
 }
 .lg-dot.is-hiring {
-  border-color: var(--success);
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--success) 28%, transparent),
-    var(--elev-sm);
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border-strong));
+}
+.lg-dot.is-hiring::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--success);
+  border: 1.5px solid var(--surface-1);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 25%, transparent);
 }
 
-/* Cluster beacon */
+/* Crisp glassmorphic cluster capsule (no fuzzy outer halo) */
 .lg-cluster {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 28px;
+  height: 30px;
   padding: 0 11px;
-  border: 1.5px solid color-mix(in srgb, var(--surface-1) 85%, transparent);
+  border: 1px solid var(--border-strong);
   border-radius: 9999px;
-  background: var(--text-primary);
-  color: var(--surface-0);
-  box-shadow: var(--elev-lg);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  color: var(--text-primary);
+  box-shadow: var(--elev-md);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
@@ -215,25 +260,31 @@
   user-select: none;
   transition:
     transform var(--dur-fast) var(--ease-spring),
-    background-color var(--dur-fast) var(--ease-standard);
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
   animation: lg-cluster-in var(--dur-base) var(--ease-spring) backwards;
 }
 .lg-cluster:hover {
-  transform: scale(1.12);
+  transform: scale(1.1);
+  border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-fg);
 }
 .lg-cluster--md {
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   font-size: 12px;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
 }
 .lg-cluster--lg {
-  height: 34px;
+  height: 35px;
   padding: 0 14px;
-  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
+  border-color: color-mix(in srgb, var(--accent-vivid) 60%, transparent);
+  background: linear-gradient(180deg, var(--glaze-top), var(--glaze-bottom));
   color: var(--accent-fg);
-  font-size: 13px;
+  font-size: 12.5px;
+  box-shadow: var(--elev-md);
 }
 .lg-cluster__label {
   font-size: 9px;
@@ -256,6 +307,31 @@
   border-radius: inherit;
   background: var(--success);
   animation: lg-pulse 2s var(--ease-standard) infinite;
+}
+
+/* Dropped Home pin for Commute Radius Ring */
+.lg-home-pin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--accent-fg);
+  background: linear-gradient(180deg, var(--glaze-top), var(--glaze-bottom));
+  color: var(--accent-fg);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--elev-md);
+}
+.lg-home-pin__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent-fg);
 }
 
 /* "You are here" */
