@@ -71,10 +71,41 @@ async function getListing(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const result = await getListing(params);
-  if (!result) return { title: "Listing not found" };
+  if (!result) {
+    return {
+      title: "Listing Not Found | LocaToGo",
+      description: "The requested LocaToGo listing could not be found.",
+      robots: { index: false, follow: false },
+    };
+  }
+  const { directory, listing } = result;
+  const categoryName = (listing.categories as any)?.name ?? "Place";
+  const locality = listing.locality || listing.city || directory.name;
+  const title = `${listing.title} | ${directory.name} | LocaToGo`;
+  const description = listing.short_description ?? listing.description ?? `Explore ${listing.title} in ${locality} on LocaToGo.`;
+  const canonical = `/${directory.slug}/listing/${listing.slug}`;
+  const ogImageUrl = `/api/og?title=${encodeURIComponent(listing.title)}&category=${encodeURIComponent(categoryName)}&locality=${encodeURIComponent(locality)}`;
+
   return {
-    title: `${result.listing.title} | ${result.directory.name}`,
-    description: result.listing.short_description ?? result.listing.description ?? `Explore ${result.listing.title}.`,
+    title,
+    description,
+    keywords: [listing.title, directory.name, categoryName, locality, "LocaToGo"].filter(Boolean),
+    alternates: { canonical },
+    robots: { index: true, follow: true },
+    openGraph: {
+      title,
+      description,
+      url: canonical,
+      siteName: "LocaToGo",
+      type: "article",
+      images: [{ url: ogImageUrl, width: 1200, height: 630, alt: listing.title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [ogImageUrl],
+    },
   };
 }
 

@@ -1,6 +1,32 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { submitClaim } from "@/app/public-actions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createPageMetadata } from "@/lib/seo/metadata";
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const supabase = await createSupabaseServerClient();
+  const { data: listing } = await supabase
+    .from("listings")
+    .select("title")
+    .eq("slug", slug)
+    .eq("status", "published")
+    .limit(1)
+    .maybeSingle();
+
+  const title = listing?.title ? `Claim ${listing.title}` : "Claim Listing";
+  return createPageMetadata({
+    title,
+    description: listing?.title
+      ? `Verify ownership and manage ${listing.title} on the LocaToGo Global Tech Atlas.`
+      : "Verify ownership and claim your company or place profile on LocaToGo.",
+    path: `/listing/${slug}/claim`,
+    ogCategory: "Verification",
+    noIndex: true,
+    follow: true,
+  });
+}
 
 export default async function DirectClaimPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

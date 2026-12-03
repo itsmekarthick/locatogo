@@ -1,5 +1,15 @@
+import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { requirePlatformAdmin } from "@/lib/auth/platform-context";
+import { createPageMetadata } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = createPageMetadata({
+  title: "Platform Admin",
+  description: "LocaToGo platform administration for multi-tenant workspaces, plans, and governance.",
+  path: "/platform-admin",
+  ogCategory: "Platform Admin",
+  noIndex: true,
+});
 
 export default async function PlatformAdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const { supabase, user } = await requirePlatformAdmin();

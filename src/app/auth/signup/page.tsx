@@ -5,14 +5,17 @@ import { AuthForm } from "@/app/auth/auth-form";
 import { AuthShell } from "@/app/auth/auth-shell";
 import { GoogleSignInButton } from "@/app/auth/google-sign-in-button";
 import { BuildingIcon, CheckCircleIcon, MapPinIcon } from "@/components/ui/icons";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "Create Your Tech Atlas Account | LocaToGo",
+export const metadata: Metadata = createPageMetadata({
+  title: "Create Your Tech Atlas Account",
   description: "Create a free LocaToGo account to explore technology companies, global hubs, and live job opportunities.",
+  path: "/auth/signup",
   keywords: ["create Tech Atlas account", "LocaToGo signup", "technology jobs", "startup ecosystem"],
-  alternates: { canonical: "/auth/signup" },
-  robots: { index: false, follow: true },
-};
+  ogCategory: "Account",
+  noIndex: true,
+  follow: true,
+});
 
 export default function SignupPage() {
   return (

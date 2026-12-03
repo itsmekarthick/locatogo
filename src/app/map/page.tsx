@@ -50,12 +50,12 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     publisher: "LocaToGo",
     robots: { index: true, follow: true },
     alternates: {
-      canonical: hub ? `/${hub.id}` : "/",
+      canonical: hub ? `/${hub.id}` : "/map",
     },
     openGraph: {
       title,
       description,
-      url: hub ? `https://locatogo.com/${hub.id}` : "https://locatogo.com",
+      url: hub ? `/${hub.id}` : "/map",
       siteName: "LocaToGo",
       images: [
         {

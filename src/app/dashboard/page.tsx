@@ -17,11 +17,16 @@ import { DashboardShell, type DashboardViewDef } from "./dashboard-shell";
 import { MatchesExperience } from "./matches/matches-experience";
 import { ProfileEditor } from "./profile-editor";
 import { ProfileStrength, type StrengthItem } from "./profile-strength";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata = {
-  title: "My Dashboard | LocaToGo",
-  description: "Manage your professional profile, job matches, submissions, claims, and saved places.",
-};
+export const metadata = createPageMetadata({
+  title: "My Dashboard",
+  description: "Manage your professional profile, AI job matches, company submissions, verification claims, and saved places on LocaToGo.",
+  path: "/dashboard",
+  keywords: ["LocaToGo dashboard", "job matches", "saved tech companies", "career profile"],
+  ogCategory: "Dashboard",
+  noIndex: true,
+});
 
 type Listing = { title?: string | null; slug?: string | null; city?: string | null; locality?: string | null; website?: string | null };
 

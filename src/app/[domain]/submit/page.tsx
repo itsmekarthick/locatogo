@@ -1,5 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { submitListing } from "@/app/public-actions";
+import { createPageMetadata } from "@/lib/seo/metadata";
+
+export async function generateMetadata({ params }: { params: Promise<{ domain: string }> }): Promise<Metadata> {
+  const { domain } = await params;
+  const hubTitle = domain.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return createPageMetadata({
+    title: `Suggest a Place in ${hubTitle}`,
+    description: `Submit a tech company, startup, coworking space, or local venue to the ${hubTitle} directory on LocaToGo.`,
+    path: `/${domain}/submit`,
+    keywords: [`submit listing ${hubTitle}`, `${hubTitle} tech directory`, "LocaToGo submit"],
+    ogCategory: hubTitle,
+  });
+}
 
 export default async function SubmitPage({ params }: { params: Promise<{ domain: string }> }) {
   const { domain } = await params;

@@ -1,6 +1,24 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { submitClaim } from "@/app/public-actions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createPageMetadata } from "@/lib/seo/metadata";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ domain: string; slug: string }>;
+}): Promise<Metadata> {
+  const { domain, slug } = await params;
+  return createPageMetadata({
+    title: `Claim ${slug.replace(/-/g, " ")}`,
+    description: "Verify ownership and claim your company or venue listing on the LocaToGo directory atlas.",
+    path: `/${domain}/listing/${slug}/claim`,
+    ogCategory: "Verification",
+    noIndex: true,
+    follow: true,
+  });
+}
 
 export default async function ClaimPage({ params }: { params: Promise<{ domain: string; slug: string }> }) {
   const { domain, slug } = await params;

@@ -104,7 +104,13 @@ async function getListing(params: Promise<{ slug: string }>) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const result = await getListing(params);
-  if (!result) return { title: "Listing not found" };
+  if (!result) {
+    return {
+      title: "Listing Not Found | LocaToGo",
+      description: "The requested LocaToGo listing could not be found.",
+      robots: { index: false, follow: false },
+    };
+  }
 
   const { listing } = result;
   if (listing.company_type) {
@@ -112,14 +118,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   const categoryName = (listing.categories as any)?.name ?? "Place";
-  const ogImageUrl = `/api/og?title=${encodeURIComponent(listing.title)}&category=${encodeURIComponent(categoryName)}&locality=${encodeURIComponent(listing.locality || listing.city || "Verified Place")}`;
+  const locality = listing.locality || listing.city || "Verified Place";
+  const ogImageUrl = `/api/og?title=${encodeURIComponent(listing.title)}&category=${encodeURIComponent(categoryName)}&locality=${encodeURIComponent(locality)}`;
+  const description = listing.short_description ?? listing.description ?? `Explore ${listing.title} in ${locality} on LocaToGo.`;
 
   return {
     title: `${listing.title} | LocaToGo Atlas`,
-    description: listing.short_description ?? listing.description ?? `Explore ${listing.title}.`,
+    description,
+    keywords: [listing.title, categoryName, locality, listing.city || "", "LocaToGo"].filter(Boolean),
+    alternates: { canonical: `/listing/${listing.slug}` },
+    robots: { index: true, follow: true },
     openGraph: {
       title: `${listing.title} | LocaToGo`,
-      description: listing.short_description ?? `Explore ${listing.title}.`,
+      description,
+      url: `/listing/${listing.slug}`,
+      siteName: "LocaToGo",
+      type: "article",
       images: [
         {
           url: ogImageUrl,
@@ -131,8 +145,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
-      title: listing.title,
-      description: listing.short_description ?? `Explore ${listing.title}.`,
+      title: `${listing.title} | LocaToGo`,
+      description,
       images: [ogImageUrl],
     },
   };

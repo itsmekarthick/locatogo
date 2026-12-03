@@ -5,6 +5,8 @@ import { getBlogBySlug, getRelatedBlogs } from "@/lib/services/blogs";
 import { PublicHeader } from "@/components/public-header";
 import { ArticleReadingProgress } from "@/components/article-reading-progress";
 
+import { createPageMetadata, getSiteUrl } from "@/lib/seo/metadata";
+
 type Props = {
   params: Promise<{ slug: string }>;
 };
@@ -14,37 +16,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const blog = await getBlogBySlug(slug);
 
   if (!blog) {
-    return { title: "Story Not Found | LocaToGo" };
+    return createPageMetadata({
+      title: "Story Not Found",
+      description: "The requested LocaToGo article could not be found.",
+      noIndex: true,
+    });
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  const url = `${baseUrl}/blog/${blog.slug}`;
-
-  return {
+  return createPageMetadata({
     title: `${blog.title} | LocaToGo Journal`,
-    description: blog.excerpt || `Read ${blog.title} on the LocaToGo directory atlas.`,
-    alternates: {
-      canonical: url,
-    },
-    openGraph: {
-      title: blog.title,
-      description: blog.excerpt || undefined,
-      url,
-      type: "article",
-      publishedTime: blog.published_at,
-      authors: [blog.author_name],
-      tags: blog.tags,
-      images: blog.cover_image_url
-        ? [{ url: blog.cover_image_url, width: 1200, height: 630, alt: blog.title }]
-        : [],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: blog.title,
-      description: blog.excerpt || undefined,
-      images: blog.cover_image_url ? [blog.cover_image_url] : [],
-    },
-  };
+    description: blog.excerpt || `Read ${blog.title} on the LocaToGo Global Tech Atlas.`,
+    path: `/blog/${blog.slug}`,
+    keywords: [blog.category, ...blog.tags, "LocaToGo"],
+    ogTitle: blog.title,
+    ogCategory: blog.category,
+    ogImage: blog.cover_image_url || undefined,
+    type: "article",
+    publishedTime: blog.published_at,
+    authors: [blog.author_name],
+    tags: blog.tags,
+  });
 }
 
 export const revalidate = 60; // Cache for 60 seconds
@@ -172,7 +163,7 @@ export default async function BlogPostPage({ params }: Props) {
 
   const relatedBlogs = await getRelatedBlogs(blog.slug, blog.category, 3);
   const headings = extractHeadings(blog.content);
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const baseUrl = getSiteUrl();
 
   const articleSchema = {
     "@context": "https://schema.org",

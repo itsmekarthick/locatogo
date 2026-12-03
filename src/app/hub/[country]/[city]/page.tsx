@@ -61,8 +61,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title,
       description,
-      url: `https://locatogo.com/hub/${country.toLowerCase()}/${city.toLowerCase()}`,
+      url: `/hub/${country.toLowerCase()}/${city.toLowerCase()}`,
       siteName: "LocaToGo",
+      images: [
+        {
+          url: `/api/og?title=${encodeURIComponent(cityName)}%20Tech%20Atlas&category=Tech%20Hub&locality=${encodeURIComponent(countryName)}`,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
       type: "website",
       locale: "en_US",
     },
@@ -70,6 +78,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       card: "summary_large_image",
       title,
       description,
+      images: [
+        `/api/og?title=${encodeURIComponent(cityName)}%20Tech%20Atlas&category=Tech%20Hub&locality=${encodeURIComponent(countryName)}`,
+      ],
     },
   };
 }

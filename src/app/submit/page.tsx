@@ -1,25 +1,18 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { submitListing } from "@/app/public-actions";
 import { LocationPinPicker } from "@/components/location-pin-picker";
 import { PublicHeader } from "@/components/public-header";
 import { GLOBAL_COUNTRIES, TECH_SECTORS } from "@/lib/constants/tech-hubs";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata = {
+export const metadata: Metadata = createPageMetadata({
   title: "Add Your Company to the Tech Atlas | LocaToGo",
-  description: "Submit your technology company, startup, or global team to the LocaToGo Tech Atlas.",
-  keywords: ["add company to tech directory", "submit startup", "add technology company", "Tech Atlas submission"],
-  authors: [{ name: "LocaToGo" }],
-  creator: "LocaToGo",
-  publisher: "LocaToGo",
-  alternates: { canonical: "/submit" },
-  openGraph: {
-    title: "Add Your Company to the Tech Atlas | LocaToGo",
-    description: "Submit your technology company, startup, or global team to the LocaToGo Tech Atlas.",
-    url: "/submit",
-    type: "website",
-  },
-  robots: { index: true, follow: true },
-};
+  description: "Submit your technology company, startup, or global team to the LocaToGo Global Tech Atlas.",
+  path: "/submit",
+  keywords: ["add company to tech directory", "submit startup", "add technology company", "LocaToGo Tech Atlas submission"],
+  ogCategory: "Submit Company",
+});
 
 export default function DirectSubmitPage() {
   return (

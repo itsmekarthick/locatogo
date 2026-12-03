@@ -1,7 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthShell } from "@/app/auth/auth-shell";
 import { ForgotPasswordForm } from "@/app/auth/forgot-password/forgot-password-form";
 import { LockIcon, MailIcon, ShieldCheckIcon } from "@/components/ui/icons";
+import { createPageMetadata } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = createPageMetadata({
+  title: "Reset Your Password",
+  description: "Recover access to your LocaToGo Global Tech Atlas account by requesting a secure password reset link.",
+  path: "/auth/forgot-password",
+  ogCategory: "Account Recovery",
+  noIndex: true,
+});
 
 export default function ForgotPasswordPage() {
   return (

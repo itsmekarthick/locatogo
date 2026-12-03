@@ -3,18 +3,25 @@ import Link from "next/link";
 import { getPublishedBlogs, getFeaturedBlog } from "@/lib/services/blogs";
 import { BlogHubClient } from "@/components/blog-hub-client";
 import { PublicHeader } from "@/components/public-header";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "City Guides, Stories & Tech Insights | LocaToGo",
+export const metadata: Metadata = createPageMetadata({
+  title: "The LocaToGo Journal: Tech Trends, Layoffs & City Guides",
   description:
-    "Curated neighborhood guides, coworking rankings, specialty coffee discoveries, and emerging tech corridors in Bengaluru and beyond.",
-  alternates: {
-    canonical: "/blog",
-    types: {
-      "application/rss+xml": "/blog/rss.xml",
-    },
-  },
-};
+    "In-depth analysis on global tech layoffs, AI engineering hiring shifts, GCC expansion, platform infrastructure, and city tech guides on LocaToGo.",
+  path: "/blog",
+  keywords: [
+    "LocaToGo blog",
+    "tech layoffs 2026",
+    "AI hiring trends",
+    "India GCC jobs",
+    "software engineering careers",
+    "tech city guides",
+    "startup ecosystem news",
+  ],
+  ogCategory: "Journal",
+  rssPath: "/blog/rss.xml",
+});
 
 export const revalidate = 60; // ISR cache for 60 seconds
 

@@ -24,23 +24,15 @@ import {
 } from "@/components/ui/icons";
 import { GLOBAL_COUNTRIES, GLOBAL_TECH_HUBS, TECH_SECTORS } from "@/lib/constants/tech-hubs";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = createPageMetadata({
   title: "About LocaToGo | Global Tech Atlas",
   description: "Learn how LocaToGo maps technology companies, global tech hubs, and live job opportunities for the modern tech ecosystem.",
+  path: "/about",
   keywords: ["about LocaToGo", "global tech atlas", "technology company map", "startup ecosystem directory"],
-  authors: [{ name: "LocaToGo" }],
-  creator: "LocaToGo",
-  publisher: "LocaToGo",
-  alternates: { canonical: "/about" },
-  openGraph: {
-    title: "About LocaToGo | Global Tech Atlas",
-    description: "Learn how LocaToGo maps technology companies, global tech hubs, and live job opportunities.",
-    url: "/about",
-    type: "website",
-  },
-  robots: { index: true, follow: true },
-};
+  ogCategory: "About",
+});
 
 export const revalidate = 3600;
 

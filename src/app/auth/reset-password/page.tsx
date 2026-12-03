@@ -1,6 +1,16 @@
+import type { Metadata } from "next";
 import { AuthShell } from "@/app/auth/auth-shell";
 import { ResetPasswordForm } from "@/app/auth/reset-password/reset-password-form";
 import { LockIcon, ShieldCheckIcon } from "@/components/ui/icons";
+import { createPageMetadata } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = createPageMetadata({
+  title: "Choose a New Password",
+  description: "Set a new password for your LocaToGo Global Tech Atlas account.",
+  path: "/auth/reset-password",
+  ogCategory: "Account Security",
+  noIndex: true,
+});
 
 export default function ResetPasswordPage() {
   return (

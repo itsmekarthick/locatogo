@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicHeader } from "@/components/public-header";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "Terms & Conditions | LocaToGo",
-  description: "Read the Terms and Conditions for using the LocaToGo directory atlas platform and place discovery services.",
-};
+export const metadata: Metadata = createPageMetadata({
+  title: "Terms & Conditions",
+  description: "Read the Terms and Conditions for using the LocaToGo Global Tech Atlas directory and place discovery platform.",
+  path: "/terms",
+  keywords: ["LocaToGo terms", "terms and conditions", "Tech Atlas legal", "directory terms"],
+  ogCategory: "Legal",
+});
 
 export default function TermsPage() {
   return (

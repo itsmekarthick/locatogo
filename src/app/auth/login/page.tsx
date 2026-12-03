@@ -5,14 +5,17 @@ import { AuthForm } from "@/app/auth/auth-form";
 import { AuthShell } from "@/app/auth/auth-shell";
 import { GoogleSignInButton } from "@/app/auth/google-sign-in-button";
 import { AlertCircleIcon } from "@/components/ui/icons";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "Sign In to the Global Tech Atlas | LocaToGo",
+export const metadata: Metadata = createPageMetadata({
+  title: "Sign In to the Global Tech Atlas",
   description: "Sign in to LocaToGo to explore technology companies, tech hubs, live jobs, and your saved Atlas activity.",
+  path: "/auth/login",
   keywords: ["LocaToGo login", "Tech Atlas login", "technology companies", "live tech jobs"],
-  alternates: { canonical: "/auth/login" },
-  robots: { index: false, follow: true },
-};
+  ogCategory: "Account",
+  noIndex: true,
+  follow: true,
+});
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;

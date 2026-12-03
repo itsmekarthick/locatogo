@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicHeader } from "@/components/public-header";
+import { createPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy | LocaToGo",
-  description: "Learn how LocaToGo protects your privacy, handles location data, and manages user information.",
-};
+export const metadata: Metadata = createPageMetadata({
+  title: "Privacy Policy",
+  description: "Learn how LocaToGo protects your privacy, handles location data, and safeguards user account information.",
+  path: "/privacy",
+  keywords: ["LocaToGo privacy policy", "location privacy", "data protection", "Tech Atlas privacy"],
+  ogCategory: "Legal",
+});
 
 export default function PrivacyPolicyPage() {
   return (

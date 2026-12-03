@@ -33,8 +33,9 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://locatogo.com"),
   title: "LocaToGo | Global Tech Atlas & Startup Ecosystem Map",
-  description: "Explore 67,000+ tech companies, startups, hubs, and active hiring opportunities across the globe on an interactive map.",
+  description: "Explore tech companies, startups, AI labs, hubs, and active hiring opportunities across the globe on an interactive map.",
   keywords: [
+    "LocaToGo",
     "global tech atlas",
     "technology companies map",
     "startup directory",
@@ -63,15 +64,25 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "LocaToGo | Global Tech Atlas & Startup Ecosystem Map",
-    description: "Explore 67,000+ tech companies, startups, hubs, and active hiring opportunities across the globe on an interactive map.",
+    description: "Explore tech companies, startups, AI labs, hubs, and active hiring opportunities across the globe on an interactive map.",
+    url: "/",
     type: "website",
     locale: "en_US",
     siteName: "LocaToGo",
+    images: [
+      {
+        url: "/api/og?title=LocaToGo%20Tech%20Atlas&category=Global%20Directory",
+        width: 1200,
+        height: 630,
+        alt: "LocaToGo Global Tech Atlas",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "LocaToGo | Global Tech Atlas & Startup Ecosystem Map",
     description: "Explore tech companies, hubs, startups, and live hiring opportunities across the globe.",
+    images: ["/api/og?title=LocaToGo%20Tech%20Atlas&category=Global%20Directory"],
   },
   icons: {
     icon: "/logo.svg",
