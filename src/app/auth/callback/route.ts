@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { sendTemplatedEmail } from "@/lib/email/send";
+import { resolveRequestOrigin, sanitizeNextPath } from "@/lib/utils/request-origin";
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  const origin = resolveRequestOrigin(request);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/admin";
+  const next = sanitizeNextPath(searchParams.get("next"), "/admin");
   const type = searchParams.get("type");
 
   if (code) {

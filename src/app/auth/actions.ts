@@ -64,7 +64,7 @@ export async function signup(_state: ActionResult | undefined, formData: FormDat
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback`,
+      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "https://locatogo.com"}/auth/callback`,
       data: {
         display_name: displayName,
         platform_role: 'tech_user',
