@@ -16,6 +16,7 @@ export function GoogleSignInButton({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleGoogleSignIn = async () => {
+    if (isLoading) return;
     try {
       setIsLoading(true);
       setErrorMsg(null);
