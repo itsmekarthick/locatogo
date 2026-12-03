@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { CompanyBrandAvatar } from "@/components/company-brand-avatar";
 import { GLOBAL_TECH_HUBS, type TechHub, matchesHub } from "@/lib/constants/tech-hubs";
 import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
@@ -38,14 +37,10 @@ type Props = {
 
 async function getCompanyBySlug(rawSlug: string) {
   const cleanSlug = decodeURIComponent(rawSlug).trim().toLowerCase();
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanSlug);
+  if (!cleanSlug || cleanSlug === "undefined" || cleanSlug === "null") return null;
 
-  let supabase: any;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanSlug);
+  const supabase = createSupabasePublicClient();
 
   let query = supabase.from("listings").select(`
     id,
@@ -72,9 +67,9 @@ async function getCompanyBySlug(rawSlug: string) {
   `).eq("status", "published").not("company_type", "is", null);
 
   if (isUuid) {
-    query = query.or(`slug.eq.${cleanSlug},slug.ilike.${cleanSlug},id.eq.${cleanSlug}`);
+    query = query.or(`slug.eq.${JSON.stringify(cleanSlug)},slug.ilike.${JSON.stringify(cleanSlug)},id.eq.${cleanSlug}`);
   } else {
-    query = query.or(`slug.eq.${cleanSlug},slug.ilike.${cleanSlug}`);
+    query = query.or(`slug.eq.${JSON.stringify(cleanSlug)},slug.ilike.${JSON.stringify(cleanSlug)}`);
   }
 
   // Prioritize listings that have active jobs and latest updates
@@ -87,9 +82,9 @@ async function getCompanyBySlug(rawSlug: string) {
 
   // Resolve all sibling listing IDs sharing the same slug or title (handles multi-office company profiles)
   let listingIds = [company.id];
-  let siblingQuery = supabase.from("listings").select("id");
+  let siblingQuery = supabase.from("listings").select("id").eq("status", "published");
   if (company.slug) {
-    siblingQuery = siblingQuery.or(`slug.eq.${company.slug},title.ilike.${company.title}`);
+    siblingQuery = siblingQuery.or(`slug.eq.${JSON.stringify(company.slug)},title.ilike.${JSON.stringify(company.title)}`);
   } else {
     siblingQuery = siblingQuery.ilike("title", company.title);
   }

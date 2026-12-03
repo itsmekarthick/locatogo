@@ -1,9 +1,14 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { BlogPost } from "@/types/blog";
 import { BLOG_CATEGORIES } from "@/types/blog";
+import { paginateItems, parsePositivePage } from "@/lib/utils/pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
+
+const BLOGS_PAGE_SIZE = 6;
 
 export function BlogHubClient({
   initialBlogs,
@@ -12,8 +17,15 @@ export function BlogHubClient({
   initialBlogs: BlogPost[];
   featuredBlog: BlogPost | null;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const feedTopRef = useRef<HTMLDivElement | null>(null);
+
   const [selectedCategory, setSelectedCategory] = useState<string>("All Stories");
   const [searchQuery, setSearchQuery] = useState("");
+
+  const requestedPage = parsePositivePage(searchParams.get("page"));
 
   const filteredBlogs = useMemo(() => {
     return initialBlogs.filter((blog) => {
@@ -30,10 +42,40 @@ export function BlogHubClient({
     });
   }, [initialBlogs, selectedCategory, searchQuery]);
 
+  const paginated = useMemo(
+    () => paginateItems(filteredBlogs, requestedPage, BLOGS_PAGE_SIZE),
+    [filteredBlogs, requestedPage]
+  );
+
+  const updatePageQuery = (nextPage: number, shouldScroll = false) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextPage <= 1) {
+      params.delete("page");
+    } else {
+      params.set("page", String(nextPage));
+    }
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+
+    if (shouldScroll) {
+      feedTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  const handleCategoryChange = (cat: string) => {
+    setSelectedCategory(cat);
+    if (requestedPage !== 1) updatePageQuery(1);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    if (requestedPage !== 1) updatePageQuery(1);
+  };
+
   return (
     <div className="space-y-12">
       {/* Featured Editorial Spotlight (Hero) */}
-      {featuredBlog && !searchQuery && selectedCategory === "All Stories" && (
+      {featuredBlog && !searchQuery && selectedCategory === "All Stories" && paginated.page === 1 && (
         <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-md group">
           <Link href={`/blog/${featuredBlog.slug}`} className="grid grid-cols-1 lg:grid-cols-12 gap-0">
             {/* Image Column */}
@@ -107,7 +149,11 @@ export function BlogHubClient({
       )}
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800/80 pb-5">
+      <div
+        ref={feedTopRef}
+        id="blog-feed-top"
+        className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-slate-800/80 pb-5 scroll-mt-24"
+      >
         {/* Category Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
           {BLOG_CATEGORIES.map((cat) => {
@@ -116,7 +162,7 @@ export function BlogHubClient({
               <button
                 key={cat}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
+                onClick={() => handleCategoryChange(cat)}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-ui whitespace-nowrap cursor-pointer shadow-2xs ${
                   isActive
                     ? "bg-slate-950 dark:bg-cyan-600 text-white shadow-sm"
@@ -135,13 +181,13 @@ export function BlogHubClient({
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search guides & articles..."
             className="w-full rounded-full border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pl-8 pr-8 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-cyan-500 shadow-2xs"
           />
           {searchQuery && (
             <button
-              onClick={() => setSearchQuery("")}
+              onClick={() => handleSearchChange("")}
               className="absolute right-3 top-2 text-xs text-slate-400 hover:text-slate-700"
             >
               ✕
@@ -151,9 +197,10 @@ export function BlogHubClient({
       </div>
 
       {/* Articles 3-Column Grid */}
-      {filteredBlogs.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredBlogs.map((blog) => (
+      {paginated.items.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {paginated.items.map((blog) => (
             <article
               key={blog.id}
               className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs hover:shadow-xl lift"
@@ -216,6 +263,17 @@ export function BlogHubClient({
             </article>
           ))}
         </div>
+
+          <PaginationControls
+            currentPage={paginated.page}
+            totalPages={paginated.totalPages}
+            totalItems={paginated.totalItems}
+            startIndex={paginated.startIndex}
+            endIndex={paginated.endIndex}
+            itemLabel="articles"
+            onPageChange={(page) => updatePageQuery(page, true)}
+          />
+        </>
       ) : (
         <div className="rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 p-12 text-center">
           <span className="text-4xl">📚</span>
@@ -230,6 +288,7 @@ export function BlogHubClient({
             onClick={() => {
               setSelectedCategory("All Stories");
               setSearchQuery("");
+              updatePageQuery(1);
             }}
             className="mt-4 rounded-full bg-slate-900 dark:bg-cyan-600 text-white px-4 py-2 text-xs font-bold cursor-pointer"
           >

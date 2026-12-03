@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { GLOBAL_TECH_HUBS, KNOWN_HUB_LOCALITIES } from "@/lib/constants/tech-hubs";
 import { getSiteUrl } from "@/lib/seo/metadata";
 
@@ -55,12 +54,7 @@ async function fetchAllPublishedListings(supabase: SupabaseClient): Promise<Publ
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getSiteUrl();
-  let supabase: SupabaseClient;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const supabase: SupabaseClient = createSupabasePublicClient();
 
   const [{ data: blogs }, rawListings] = await Promise.all([
     supabase.from("blogs").select("slug, updated_at").eq("status", "published"),

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { getPublishedBlogs, getFeaturedBlog } from "@/lib/services/blogs";
 import { BlogHubClient } from "@/components/blog-hub-client";
 import { PublicHeader } from "@/components/public-header";
@@ -27,7 +28,7 @@ export const revalidate = 60; // ISR cache for 60 seconds
 
 export default async function BlogPage() {
   const [blogs, featuredBlog] = await Promise.all([
-    getPublishedBlogs({ limit: 30 }),
+    getPublishedBlogs({ limit: 200 }),
     getFeaturedBlog(),
   ]);
 
@@ -46,14 +47,16 @@ export default async function BlogPage() {
             Stories, City Guides & Tech Insights
           </h1>
           <p className="mt-3 max-w-2xl text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed font-normal">
-            Discover curated neighborhood itineraries, specialty coffee roasters, deep-dive tech corridor analyses, and local health guides crafted by our editorial team.
+            Discover curated neighborhood itineraries, deep-dive tech trends and layoff analyses, emerging tech corridors, and ecosystem guides crafted by our editorial team.
           </p>
         </div>
       </div>
 
       {/* Main Blog Hub Content */}
       <main className="mx-auto max-w-[1300px] w-full px-4 sm:px-6 py-10 flex-1">
-        <BlogHubClient initialBlogs={blogs} featuredBlog={featuredBlog} />
+        <Suspense fallback={null}>
+          <BlogHubClient initialBlogs={blogs} featuredBlog={featuredBlog} />
+        </Suspense>
       </main>
 
       {/* Footer */}

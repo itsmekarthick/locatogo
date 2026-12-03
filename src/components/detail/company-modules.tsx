@@ -4,20 +4,11 @@ import { ModuleCard, ModuleSkeleton } from "@/components/detail/module-card";
 import { PlaceReviews } from "@/components/place-reviews-section";
 import { PlaceWeatherBadge } from "@/components/place-weather-badge";
 import { CloudIcon } from "@/components/ui/icons";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { fetchPlaceWeather } from "@/lib/services/weather";
 
-async function reviewsClient() {
-  try {
-    return createSupabaseAdminClient();
-  } catch {
-    return await createSupabaseServerClient();
-  }
-}
-
 async function ReviewsContent({ listingId }: { listingId: string }) {
-  const supabase = await reviewsClient();
+  const supabase = createSupabasePublicClient();
   const { data, error } = await supabase
     .from("place_reviews")
     .select("id, user_id, rating, body, created_at")

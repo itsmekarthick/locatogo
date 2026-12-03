@@ -271,14 +271,16 @@ export function CompanyDetailDrawer({
               </a>
             )}
           </div>
-          <Link
-            href={`/company/${shown.slug}`}
-            target="_blank"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            Full profile
-            <ArrowUpRightIcon className="size-3.5" />
-          </Link>
+          {shown.slug && (
+            <Link
+              href={`/company/${encodeURIComponent(shown.slug)}`}
+              target="_blank"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Full profile
+              <ArrowUpRightIcon className="size-3.5" />
+            </Link>
+          )}
         </div>
       }
       header={
@@ -292,15 +294,17 @@ export function CompanyDetailDrawer({
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {onToggleSave && <HeartButton saved={Boolean(saved)} onToggle={onToggleSave} label={shown.title} />}
-            <Link
-              href={`/company/${shown.slug}`}
-              target="_blank"
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
-              title={`Open the full profile for ${shown.title}`}
-            >
-              Full page
-              <ArrowUpRightIcon className="size-3.5" />
-            </Link>
+            {shown.slug && (
+              <Link
+                href={`/company/${encodeURIComponent(shown.slug)}`}
+                target="_blank"
+                className={buttonVariants({ variant: "ghost", size: "sm" })}
+                title={`Open the full profile for ${shown.title}`}
+              >
+                Full page
+                <ArrowUpRightIcon className="size-3.5" />
+              </Link>
+            )}
           </div>
         </div>
       }
@@ -586,10 +590,12 @@ export function CompanyDetailDrawer({
               title="No reviews yet"
               description="Be the first to share what it is like to work with or visit this company."
               action={
-                <Link href={`/company/${shown.slug}`} target="_blank" className={buttonVariants({ variant: "secondary" })}>
-                  Open profile
-                  <ArrowUpRightIcon className="size-4" />
-                </Link>
+                shown.slug ? (
+                  <Link href={`/company/${encodeURIComponent(shown.slug)}`} target="_blank" className={buttonVariants({ variant: "secondary" })}>
+                    Open profile
+                    <ArrowUpRightIcon className="size-4" />
+                  </Link>
+                ) : undefined
               }
             />
           ) : (

@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 
 type SearchListingRow = {
   id: string;
@@ -24,12 +22,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    let supabase: SupabaseClient;
-    try {
-      supabase = createSupabaseAdminClient();
-    } catch {
-      supabase = await createSupabaseServerClient();
-    }
+    const supabase = createSupabasePublicClient();
     const cleanQ = q.replace(/[%_]/g, "\\$&"); // Escape wildcards
 
     const { data: listings, error } = await supabase

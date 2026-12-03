@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 
 const querySchema = z.object({ q: z.string().trim().min(2).max(80) });
 
@@ -22,12 +20,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return NextResponse.json({ companies: [], roles: [] });
 
   const pattern = `%${escapeLike(parsed.data.q)}%`;
-  let supabase: SupabaseClient;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const supabase = createSupabasePublicClient();
 
   const [companies, roles] = await Promise.all([
     supabase

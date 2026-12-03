@@ -1,12 +1,23 @@
 import Link from "next/link";
 import { requireTenantContext } from "@/lib/auth/tenant-context";
+import { paginateItems, parsePositivePage } from "@/lib/utils/pagination";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 export const metadata = {
   title: "Editorial Guides & Stories | LocaToGo Workspace",
 };
 
-export default async function AdminBlogsPage() {
-  const { supabase, tenant } = await requireTenantContext();
+const ADMIN_BLOGS_PAGE_SIZE = 10;
+
+export default async function AdminBlogsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
+  const [{ supabase, tenant }, resolvedParams] = await Promise.all([
+    requireTenantContext(),
+    searchParams,
+  ]);
 
   const { data: blogs } = await supabase
     .from("blogs")
@@ -15,6 +26,8 @@ export default async function AdminBlogsPage() {
     .order("created_at", { ascending: false });
 
   const articles = blogs ?? [];
+  const requestedPage = parsePositivePage(resolvedParams.page);
+  const paginated = paginateItems(articles, requestedPage, ADMIN_BLOGS_PAGE_SIZE);
   const publishedCount = articles.filter((a) => a.status === "published").length;
   const featuredCount = articles.filter((a) => a.is_featured).length;
   const totalViews = articles.reduce((acc, a) => acc + (a.view_count || 0), 0);
@@ -107,7 +120,7 @@ export default async function AdminBlogsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)] text-xs">
-              {articles.map((art) => (
+              {paginated.items.map((art) => (
                 <tr key={art.id} className="hover:bg-[var(--line)]/20 transition-colors">
                   <td className="py-3.5 px-3">
                     <div className="flex items-center gap-3">
@@ -178,6 +191,16 @@ export default async function AdminBlogsPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationControls
+          currentPage={paginated.page}
+          totalPages={paginated.totalPages}
+          totalItems={paginated.totalItems}
+          startIndex={paginated.startIndex}
+          endIndex={paginated.endIndex}
+          itemLabel="articles"
+          getPageHref={(page) => (page <= 1 ? "/admin/blogs" : `/admin/blogs?page=${page}`)}
+        />
       </div>
     </div>
   );

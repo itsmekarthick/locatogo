@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { detectBoard, fetchJobs } from "@/lib/jobs/providers";
 import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
 
@@ -19,28 +19,24 @@ export async function GET(
     request.nextUrl.searchParams.get("location") ||
     request.nextUrl.searchParams.get("hub");
 
-  let supabase: any;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const supabase = createSupabasePublicClient();
 
   // Fetch listing details for context (city, careers URL, slug, title)
   const { data: listing } = await supabase
     .from("listings")
     .select("id, tenant_id, title, slug, city, locality, careers_url")
     .eq("id", id)
-    .single();
+    .eq("status", "published")
+    .maybeSingle();
 
   const targetCity = requestedCity?.trim() || listing?.city?.trim() || "Bangalore";
 
   // Find all sibling listing IDs sharing the same slug or title (handles multi-office company records)
   let listingIds = [id];
   if (listing) {
-    let siblingQuery = supabase.from("listings").select("id");
+    let siblingQuery = supabase.from("listings").select("id").eq("status", "published");
     if (listing.slug) {
-      siblingQuery = siblingQuery.or(`slug.eq.${listing.slug},title.ilike.${listing.title}`);
+      siblingQuery = siblingQuery.or(`slug.eq.${JSON.stringify(listing.slug)},title.ilike.${JSON.stringify(listing.title)}`);
     } else {
       siblingQuery = siblingQuery.ilike("title", listing.title);
     }
@@ -117,17 +113,19 @@ export async function GET(
             };
           });
 
-          // Insert into company_jobs
-          await supabase.from("company_jobs").insert(records);
-
-          // Update listing active_jobs_count
-          await supabase
-            .from("listings")
-            .update({
-              active_jobs_count: records.length,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", listing.id);
+          try {
+            const adminClient = createSupabaseAdminClient();
+            await adminClient.from("company_jobs").insert(records);
+            await adminClient
+              .from("listings")
+              .update({
+                active_jobs_count: records.length,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", listing.id);
+          } catch (writeErr) {
+            console.warn("Could not persist live synced jobs:", writeErr);
+          }
 
           return NextResponse.json({
             jobs: records,

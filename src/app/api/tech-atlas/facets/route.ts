@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { hubCityTerms } from "@/lib/constants/tech-hubs";
 import { LEVEL_IDS, parseIdList, ROLE_CATEGORY_IDS, WORK_MODE_IDS, type JobFacets } from "@/lib/jobs/taxonomy";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabasePublicClient } from "@/lib/supabase/public";
 
 const paramsSchema = z.object({
   hub: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{0,40}$/).optional(),
@@ -22,12 +20,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid filters." }, { status: 400 });
   const { hub, country, level, workplace, category, freshers } = parsed.data;
 
-  let supabase: SupabaseClient;
-  try {
-    supabase = createSupabaseAdminClient();
-  } catch {
-    supabase = await createSupabaseServerClient();
-  }
+  const supabase = createSupabasePublicClient();
 
   const { data, error } = await supabase.rpc("tech_atlas_job_facets", {
     p_city_terms: hub && hub !== "all" ? hubCityTerms(hub) : null,
