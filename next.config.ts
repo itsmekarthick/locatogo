@@ -49,6 +49,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/(.*)", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "X-Frame-Options", value: "DENY" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }, { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=*" }, { key: "Content-Security-Policy", value: `default-src 'self'; img-src 'self' data: https:${localSupabaseSource}; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com; connect-src 'self' https:${localSupabaseSource}${localWebSocketSource}; frame-ancestors 'none';` }] },
       { source: "/api/company-logo", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; sandbox" }] },
+      { source: "/api/company-cover", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; sandbox" }] },
     ];
   },
 };

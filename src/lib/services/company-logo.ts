@@ -1,4 +1,5 @@
 import { domainToASCII } from "node:url";
+import { detectRasterImageType, readBoundedImage } from "./image-bytes";
 
 const MAX_IMAGE_BYTES = 256 * 1024;
 const MAX_CACHE_BYTES = 16 * 1024 * 1024;
@@ -21,51 +22,7 @@ export function normalizeLogoDomain(value: string): string | null {
   return domain.length <= 253 && new RegExp(`^(?:${label}\\.)+${label}$`).test(domain) ? domain : null;
 }
 
-export function logoImageType(bytes: Uint8Array): string | null {
-  if (bytes.length < 16) return null;
-  if (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) return "image/x-icon";
-  if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return "image/png";
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  const header = String.fromCharCode(...bytes.slice(0, 12));
-  if (header.startsWith("GIF87a") || header.startsWith("GIF89a")) return "image/gif";
-  if (header.startsWith("RIFF") && header.slice(8, 12) === "WEBP") return "image/webp";
-  return null;
-}
-
-async function readImage(response: Response): Promise<Uint8Array | null> {
-  const length = Number(response.headers.get("content-length"));
-  if (length > MAX_IMAGE_BYTES) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (!response.body) return null;
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_IMAGE_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
+export const logoImageType = detectRasterImageType;
 
 export class CompanyLogoService {
   private cache = new Map<string, CacheEntry>();
@@ -147,7 +104,7 @@ export class CompanyLogoService {
         await response.body?.cancel();
         return { kind: "unavailable" };
       }
-      const bytes = await readImage(response);
+      const bytes = await readBoundedImage(response, MAX_IMAGE_BYTES);
       const contentType = bytes && logoImageType(bytes);
       if (!bytes || !contentType) {
         return { kind: "unavailable" };

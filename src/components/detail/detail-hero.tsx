@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { CompanyCoverImage } from "@/components/company-cover-image";
 import "@/components/detail/detail.css";
 
 // A flat neutral swatch; the real photo replaces it as soon as it decodes.
@@ -7,7 +8,7 @@ export const BLUR_PLACEHOLDER = `data:image/svg+xml;base64,${Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="5"><rect width="8" height="5" fill="#94a3b8"/></svg>',
 ).toString("base64")}`;
 
-export type DetailCover = { src: string; alt: string; caption?: string | null };
+export type DetailCover = { src: string; alt: string; caption?: string | null; fallbackOnError?: boolean };
 
 type DetailHeroProps = {
   cover?: DetailCover | null;
@@ -29,7 +30,10 @@ export function DetailHero({ cover, coverOverlay, coverAction, avatar, title, ch
   return (
     <section className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
       <div className="relative isolate h-44 overflow-hidden rounded-3xl border border-line bg-surface-2 sm:h-60 lg:h-72">
-        {cover ? (
+        <div aria-hidden="true" className="dt-cover-mesh absolute inset-0" />
+        {cover && (cover.fallbackOnError ? (
+          <CompanyCoverImage src={cover.src} alt={cover.alt} className="dt-cover-img" scrimClassName="dt-scrim" eager />
+        ) : (
           <Image
             src={cover.src}
             alt={cover.alt}
@@ -42,11 +46,9 @@ export function DetailHero({ cover, coverOverlay, coverAction, avatar, title, ch
             sizes="(min-width: 1280px) 1216px, 100vw"
             className="dt-cover-img object-cover"
           />
-        ) : (
-          <div aria-hidden="true" className="dt-cover-mesh absolute inset-0" />
-        )}
+        ))}
         {coverOverlay}
-        {cover && <div aria-hidden="true" className="dt-scrim pointer-events-none absolute inset-0" />}
+        {cover && !cover.fallbackOnError && <div aria-hidden="true" className="dt-scrim pointer-events-none absolute inset-0" />}
         {cover?.caption && (
           <span className="absolute bottom-3 right-4 max-w-[60%] truncate rounded-full bg-[var(--glass)] px-3 py-1 text-xs font-medium text-fg backdrop-blur-md">
             {cover.caption}

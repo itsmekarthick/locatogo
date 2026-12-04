@@ -303,6 +303,11 @@ export default async function CompanyProfilePage({ params }: Props) {
       />
 
       <DetailHero
+        cover={{
+          src: `/api/company-cover?id=${encodeURIComponent(company.id)}`,
+          alt: `${company.title} cover`,
+          fallbackOnError: true,
+        }}
         avatar={<CompanyBrandAvatar title={company.title} website={company.website} size={88} className="rounded-xl" />}
         title={company.title}
         chips={

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { CompanyBrandAvatar } from "@/components/company-brand-avatar";
+import { CompanyCoverImage } from "@/components/company-cover-image";
 import { Badge, buttonVariants, Chip, EmptyState, Input, Sheet, Skeleton, SkeletonText, Tab, TabList, TabPanel, Tabs } from "@/components/ui";
 import {
   ArrowUpRightIcon,
@@ -312,6 +313,12 @@ export function CompanyDetailDrawer({
             className="absolute -right-8 -top-6 size-48 rounded-full bg-accent/15 blur-2xl"
           />
           <BuildingIcon aria-hidden="true" className="absolute right-6 top-14 size-28 text-accent-text opacity-[0.09]" />
+          <CompanyCoverImage
+            src={`/api/company-cover?id=${encodeURIComponent(shown.id)}`}
+            alt={`${shown.title} cover`}
+            scrimClassName="bg-gradient-to-t from-black/45 via-black/15 to-transparent"
+            eager
+          />
         </div>
       </div>
 
