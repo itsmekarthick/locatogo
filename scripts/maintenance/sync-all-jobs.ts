@@ -64,11 +64,12 @@ export async function runJobSync(countryCodeOverride?: string) {
   // A country-scoped run only sees part of a domain, so let each listing resolve its owner from the database.
   const owners = countryCode ? null : selectBoardOwners(atsCompanies);
   const boardRequests = new Map<string, Promise<ExternalJob[]>>();
-  const loadBoardJobs = (board: Board) => {
-    const key = boardKey(board);
+  const loadBoardJobs = (board: Board, comp?: SyncableCompany) => {
+    const scope = board.provider === "workday" && comp?.country_code === "IN" ? "|IN" : "";
+    const key = `${boardKey(board)}${scope}`;
     let request = boardRequests.get(key);
     if (!request) {
-      request = fetchJobs(board);
+      request = fetchJobs(board, scope ? { country: "IN" } : undefined);
       boardRequests.set(key, request);
     }
     return request;

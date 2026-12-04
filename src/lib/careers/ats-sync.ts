@@ -1,5 +1,7 @@
 // Public ATS Ingestion Client for Greenhouse, Lever, and Ashby
 
+import { isJobWithinMaxAge } from "@/lib/jobs/boards";
+
 export type NormalizedJob = {
   atsJobId: string;
   title: string;
@@ -34,7 +36,7 @@ export async function fetchGreenhouseJobs(boardToken: string): Promise<Normalize
         locationName: loc,
         workplaceType: isRemote ? "remote" : isHybrid ? "hybrid" : "on_site",
         applyUrl: j.absolute_url || `https://boards.greenhouse.io/${boardToken}/jobs/${j.id}`,
-        postedAt: j.updated_at || new Date().toISOString(),
+        postedAt: j.first_published || j.updated_at || new Date().toISOString(),
       };
     });
   } catch (err) {
@@ -116,14 +118,20 @@ export async function syncCompanyAtsJobs(
 ): Promise<NormalizedJob[]> {
   if (!boardToken) return [];
 
+  let jobs: NormalizedJob[] = [];
   switch (provider) {
     case "greenhouse":
-      return fetchGreenhouseJobs(boardToken);
+      jobs = await fetchGreenhouseJobs(boardToken);
+      break;
     case "lever":
-      return fetchLeverJobs(boardToken);
+      jobs = await fetchLeverJobs(boardToken);
+      break;
     case "ashby":
-      return fetchAshbyJobs(boardToken);
+      jobs = await fetchAshbyJobs(boardToken);
+      break;
     default:
       return [];
   }
+
+  return jobs.filter((job) => isJobWithinMaxAge(job.postedAt));
 }

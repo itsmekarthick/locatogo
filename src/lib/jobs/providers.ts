@@ -15,6 +15,34 @@ function stringValue(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function timestampValue(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  const str = stringValue(value);
+  if (!str) return null;
+  const parsedMs = Date.parse(str);
+  return Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Parses Workday's relative `postedOn` strings (e.g. "Posted Today", "Posted 30+ Days Ago") into an ISO timestamp.
+ */
+export function parseWorkdayPostedOn(value: unknown, nowMs: number = Date.now()): string | null {
+  const text = stringValue(value);
+  if (!text) return null;
+  if (/posted\s+today/i.test(text)) return new Date(nowMs).toISOString();
+  if (/posted\s+yesterday/i.test(text)) return new Date(nowMs - DAY_MS).toISOString();
+  const plusDays = text.match(/posted\s+(\d+)\+\s+days?\s+ago/i);
+  if (plusDays) return new Date(nowMs - (Number(plusDays[1]) + 1) * DAY_MS).toISOString();
+  const exactDays = text.match(/posted\s+(\d+)\s+days?\s+ago/i);
+  if (exactDays) return new Date(nowMs - Number(exactDays[1]) * DAY_MS).toISOString();
+  return timestampValue(text);
+}
+
 function locationText(value: unknown): string {
   if (Array.isArray(value)) {
     return value.map(locationText).filter((location) => location !== "Unspecified").join("; ") || "Unspecified";
@@ -114,7 +142,7 @@ function normalizeWebsite(value: string): URL | null {
 
 function linkedUrls(html: string, pageUrl: string): string[] {
   const urls = new Set<string>();
-  const pattern = /href=["']([^"']+)["']/gi;
+  const pattern = /(?:href|src)=["']([^"']+)["']/gi;
   for (const match of html.matchAll(pattern)) {
     try {
       urls.add(new URL(match[1], pageUrl).toString());
@@ -129,7 +157,13 @@ export async function fetchCareerPageJobs(value: string | null | undefined): Pro
   if (!value) return [];
   const source = normalizeWebsite(value);
   if (!source) return [];
-  const candidates = new Set<string>([source.toString(), new URL("/", source).toString()]);
+  const bareHost = source.hostname.replace(/^www\./, "");
+  const candidates = new Set<string>([
+    source.toString(),
+    new URL("/", source).toString(),
+    `https://careers.${bareHost}`,
+    `https://jobs.${bareHost}`,
+  ]);
   for (const path of CAREER_PATHS) candidates.add(new URL(path, source).toString());
   const pages = await Promise.allSettled([...candidates].map(async (url) => ({ url, html: await getHtml(url) })));
   const jobs: ExternalJob[] = [];
@@ -167,7 +201,7 @@ async function fetchGreenhouse(token: string, signal?: AbortSignal): Promise<Ext
     locationName: job.location?.name || "Remote",
     workplaceType: workplaceType(`${job.title} ${job.location?.name || ""}`),
     applyUrl: job.absolute_url,
-    postedAt: stringValue(job.updated_at),
+    postedAt: stringValue(job.first_published) || stringValue(job.updated_at),
   }));
 }
 
@@ -183,7 +217,7 @@ async function fetchLever(token: string, signal?: AbortSignal): Promise<External
       locationName: job.categories?.location || job.workplaceType || "Remote",
       workplaceType: workplaceType(`${job.text} ${job.categories?.location || ""} ${job.workplaceType || ""}`),
       applyUrl: job.hostedUrl || job.applyUrl,
-      postedAt: null,
+      postedAt: timestampValue(job.createdAt),
     })));
     if (data.length < 100) break;
   }
@@ -294,6 +328,124 @@ async function fetchSmartRecruiters(token: string, options?: FetchJobsOptions): 
   return jobs;
 }
 
+async function fetchWorkable(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(`https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(token)}`, signal);
+  return (data.jobs || []).map((job: any) => {
+    const location =
+      [job.city, job.state, job.country].map(stringValue).filter(Boolean).join(", ") ||
+      (job.telecommuting ? "Remote" : "Unspecified");
+    const applyUrl = stringValue(job.url) || stringValue(job.shortlink) || `https://apply.workable.com/${token}/j/${job.shortcode}`;
+    return {
+      providerJobId: String(job.shortcode || applyUrl),
+      title: job.title,
+      department: stringValue(job.department),
+      locationName: location,
+      workplaceType: job.telecommuting ? "remote" : workplaceType(`${job.title} ${location}`),
+      applyUrl,
+      postedAt: stringValue(job.published_on) || stringValue(job.created_at),
+    };
+  });
+}
+
+async function fetchRecruitee(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(`https://${encodeURIComponent(token)}.recruitee.com/api/offers/`, signal);
+  return (data.offers || []).map((job: any) => {
+    const location =
+      stringValue(job.location) ||
+      [job.city, job.country].map(stringValue).filter(Boolean).join(", ") ||
+      (job.remote ? "Remote" : "Unspecified");
+    return {
+      providerJobId: String(job.id || job.slug || job.careers_url),
+      title: job.title,
+      department: stringValue(job.department),
+      locationName: location,
+      workplaceType: job.remote ? "remote" : job.hybrid ? "hybrid" : workplaceType(`${job.title} ${location}`),
+      applyUrl: stringValue(job.careers_url) || `https://${token}.recruitee.com/o/${job.slug}`,
+      postedAt: stringValue(job.published_at) || stringValue(job.created_at),
+    };
+  });
+}
+
+let workdayQueue: Promise<void> = Promise.resolve();
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function withWorkdayThrottle<T>(task: () => Promise<T>): Promise<T> {
+  const previous = workdayQueue;
+  let release!: () => void;
+  workdayQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await task();
+  } finally {
+    await delay(250);
+    release();
+  }
+}
+
+async function fetchWorkday(token: string, options?: FetchJobsOptions): Promise<ExternalJob[]> {
+  const slashIdx = token.indexOf("/");
+  if (slashIdx <= 0) return [];
+  const host = token.slice(0, slashIdx);
+  const site = token.slice(slashIdx + 1);
+  const tenant = host.split(".")[0];
+  if (!tenant || !site) return [];
+
+  const endpoint = `https://${host}/wday/cxs/${encodeURIComponent(tenant)}/${encodeURIComponent(site)}/jobs`;
+  const searchText = options?.country?.toUpperCase() === "IN" ? "India" : options?.city || "";
+  const jobs: ExternalJob[] = [];
+  const pageLimit = 20;
+
+  return withWorkdayThrottle(async () => {
+    for (let offset = 0; offset < 120; offset += pageLimit) {
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const timeout = AbortSignal.timeout(10_000);
+        const signal = options?.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+        res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          },
+          body: JSON.stringify({ appliedFacets: {}, limit: pageLimit, offset, searchText }),
+          signal,
+        });
+        if (res.status !== 429) break;
+        await delay(1200 * (attempt + 1));
+      }
+      if (!res || !res.ok) {
+        if (offset > 0) break;
+        throw new Error(`Provider returned ${res?.status ?? 503}`);
+      }
+      const data = await res.json();
+      const page = Array.isArray(data.jobPostings) ? data.jobPostings : [];
+      for (const job of page) {
+        const title = stringValue(job.title);
+        const externalPath = stringValue(job.externalPath);
+        if (!title || !externalPath) continue;
+        const location = stringValue(job.locationsText) || "Unspecified";
+        const reqId = Array.isArray(job.bulletFields) ? stringValue(job.bulletFields[0]) : null;
+        jobs.push({
+          providerJobId: reqId || externalPath,
+          title,
+          department: null,
+          locationName: location,
+          workplaceType: workplaceType(`${title} ${location}`),
+          applyUrl: `https://${host}/en-US/${site}${externalPath}`,
+          postedAt: parseWorkdayPostedOn(job.postedOn),
+        });
+      }
+      if (page.length < pageLimit || jobs.length >= (data.total ?? jobs.length)) break;
+      await delay(150);
+    }
+
+    return jobs;
+  });
+}
+
 export async function fetchJobs(board: Board, options?: FetchJobsOptions): Promise<ExternalJob[]> {
   let list: ExternalJob[] = [];
   switch (board.provider) {
@@ -308,6 +460,15 @@ export async function fetchJobs(board: Board, options?: FetchJobsOptions): Promi
       break;
     case "smartrecruiters":
       list = await fetchSmartRecruiters(board.token, options);
+      break;
+    case "workable":
+      list = await fetchWorkable(board.token, options?.signal);
+      break;
+    case "recruitee":
+      list = await fetchRecruitee(board.token, options?.signal);
+      break;
+    case "workday":
+      list = await fetchWorkday(board.token, options);
       break;
   }
 

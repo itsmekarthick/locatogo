@@ -1,4 +1,13 @@
-export type JobProvider = "greenhouse" | "lever" | "ashby" | "smartrecruiters";
+import { jobMatchesLocation } from "./location-matcher";
+
+export type JobProvider =
+  | "greenhouse"
+  | "lever"
+  | "ashby"
+  | "smartrecruiters"
+  | "workable"
+  | "recruitee"
+  | "workday";
 
 export type ExternalJob = {
   providerJobId: string;
@@ -11,6 +20,40 @@ export type ExternalJob = {
 };
 
 export type Board = { provider: JobProvider; token: string };
+
+const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[A-Z]{2})?$/;
+const WORKDAY_SKIP_SEGMENTS = new Set(["job", "jobs", "search", "login", "apply", "wday", "cxs"]);
+const INDIA_LOCATION_RE =
+  /\b(india|bengaluru|bangalore|hyderabad|pune|mumbai|chennai|delhi|noida|gurugram|gurgaon|kolkata|kochi|karnataka|maharashtra|telangana|tamil nadu|remote\s*[-–]?\s*india)\b/i;
+
+export const DEFAULT_MAX_JOB_AGE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Returns true when a job has no known posting date or was posted within `maxAgeDays` days.
+ */
+export function isJobWithinMaxAge(
+  postedAt: string | null | undefined,
+  maxAgeDays: number = DEFAULT_MAX_JOB_AGE_DAYS,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!postedAt) return true;
+  const parsedMs = Date.parse(postedAt);
+  if (!Number.isFinite(parsedMs)) return true;
+  return nowMs - parsedMs <= maxAgeDays * DAY_MS;
+}
+
+/**
+ * Excludes jobs known to have been posted more than `maxAgeDays` days ago.
+ */
+export function filterRecentJobs(
+  rawJobs: readonly ExternalJob[],
+  maxAgeDays: number | null = DEFAULT_MAX_JOB_AGE_DAYS,
+  nowMs: number = Date.now(),
+): ExternalJob[] {
+  if (maxAgeDays == null) return [...rawJobs];
+  return rawJobs.filter((job) => isJobWithinMaxAge(job.postedAt, maxAgeDays, nowMs));
+}
 
 function tokenFromPath(url: URL): string | null {
   return url.pathname.split("/").filter(Boolean)[0] || null;
@@ -26,15 +69,37 @@ export function detectBoard(value: string | null | undefined): Board | null {
   }
 
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  const token = tokenFromPath(url);
-  if (!token) return null;
-  if ((host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") && token !== "embed") {
-    return { provider: "greenhouse", token };
+  const segments = url.pathname.split("/").filter(Boolean);
+  const token = segments[0] || null;
+
+  if (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") {
+    if (token === "embed") {
+      const embedded = url.searchParams.get("for")?.trim();
+      return embedded ? { provider: "greenhouse", token: embedded } : null;
+    }
+    return token ? { provider: "greenhouse", token } : null;
   }
-  if (host === "jobs.lever.co") return { provider: "lever", token };
-  if (host === "jobs.ashbyhq.com") return { provider: "ashby", token };
+  if (host === "jobs.lever.co") return token ? { provider: "lever", token } : null;
+  if (host === "jobs.ashbyhq.com") return token ? { provider: "ashby", token } : null;
   if (host === "careers.smartrecruiters.com" || host === "jobs.smartrecruiters.com") {
-    return { provider: "smartrecruiters", token };
+    return token && token.toLowerCase() !== "my-applications" ? { provider: "smartrecruiters", token } : null;
+  }
+  if (host === "apply.workable.com") {
+    return token && !["j", "api", "widget"].includes(token.toLowerCase())
+      ? { provider: "workable", token }
+      : null;
+  }
+  if (host.endsWith(".recruitee.com")) {
+    const subdomain = host.slice(0, -".recruitee.com".length);
+    return subdomain && subdomain !== "www" ? { provider: "recruitee", token: subdomain } : null;
+  }
+  if (/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(host)) {
+    const idx = segments[0] && LOCALE_SEGMENT_RE.test(segments[0]) ? 1 : 0;
+    const site = segments[idx];
+    if (site && !WORKDAY_SKIP_SEGMENTS.has(site.toLowerCase())) {
+      return { provider: "workday", token: `${host}/${site}` };
+    }
+    return null;
   }
   return null;
 }
@@ -101,14 +166,46 @@ export interface SyncJobPayload {
   posted_at: string | null;
 }
 
-/** Normalizes fetched roles into the `sync_listing_jobs` payload: one role per ATS id and per apply URL. */
+function prioritizeJobsForCompany(
+  rawJobs: readonly ExternalJob[],
+  company: { city?: string | null; country_code?: string | null },
+): readonly ExternalJob[] {
+  let jobs = rawJobs;
+
+  if (company.country_code?.toUpperCase() === "IN" && rawJobs.length > 0) {
+    const inJobs = rawJobs.filter(
+      (job) =>
+        INDIA_LOCATION_RE.test(job.locationName || "") ||
+        (company.city ? jobMatchesLocation(job.locationName, company.city) : false),
+    );
+    // Keep multi-region global ATS boards focused on local country roles when capped at maxJobs.
+    if (inJobs.length > 0 && rawJobs.length >= 10 && inJobs.length / rawJobs.length < 0.7) {
+      jobs = inJobs;
+    }
+  }
+
+  if (company.city && jobs.length > 1) {
+    const city = company.city;
+    jobs = [...jobs].sort((a, b) => {
+      const aMatch = jobMatchesLocation(a.locationName, city) ? 1 : 0;
+      const bMatch = jobMatchesLocation(b.locationName, city) ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }
+
+  return jobs;
+}
+
+/** Normalizes fetched roles into the `sync_listing_jobs` payload: recent roles, one per ATS id and per apply URL. */
 export function buildSyncPayload(
   company: { website?: string | null; city?: string | null; country_code?: string | null },
   provider: string,
   rawJobs: readonly ExternalJob[],
-  options: { maxJobs?: number; defaultDepartment?: string } = {},
+  options: { maxJobs?: number; defaultDepartment?: string; maxAgeDays?: number | null; now?: number } = {},
 ): SyncJobPayload[] {
   const maxJobs = options.maxJobs ?? 150;
+  const maxAgeDays = options.maxAgeDays === undefined ? DEFAULT_MAX_JOB_AGE_DAYS : options.maxAgeDays;
+  const recentJobs = filterRecentJobs(rawJobs, maxAgeDays, options.now ?? Date.now());
   const fallbackLocation =
     company.city || company.country_code
       ? `${company.city || "Remote"}, ${company.country_code || ""}`.trim()
@@ -117,7 +214,7 @@ export function buildSyncPayload(
   const seenUrls = new Set<string>();
   const payload: SyncJobPayload[] = [];
 
-  for (const job of rawJobs) {
+  for (const job of prioritizeJobsForCompany(recentJobs, company)) {
     const title = job.title?.trim();
     const applyUrl = job.applyUrl?.trim();
     if (!title || !applyUrl || applyUrl === "#" || applyUrl === company.website) continue;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildSyncPayload, detectBoard, findBoardOwner, selectBoardOwners } from "./boards.ts";
+import { buildSyncPayload, detectBoard, filterRecentJobs, findBoardOwner, isJobWithinMaxAge, selectBoardOwners } from "./boards.ts";
+import { parseWorkdayPostedOn } from "./providers.ts";
 
 const listing = (id, overrides = {}) => ({
   id,
@@ -65,4 +66,99 @@ test("sync payload keeps one role per ATS id and apply URL", () => {
     ],
   );
   assert.equal(payload[0].location_name, "Bengaluru, IN");
+});
+
+test("detectBoard supports Workable, Recruitee, Workday, and Greenhouse embed URLs", () => {
+  assert.deepEqual(detectBoard("https://boards.greenhouse.io/embed/job_board?for=razorpay"), {
+    provider: "greenhouse",
+    token: "razorpay",
+  });
+  assert.deepEqual(detectBoard("https://apply.workable.com/serko-ltd/j/2BD3D4F4DE/apply"), {
+    provider: "workable",
+    token: "serko-ltd",
+  });
+  assert.equal(detectBoard("https://apply.workable.com/j/2BD3D4F4DE"), null);
+  assert.deepEqual(detectBoard("https://personio.recruitee.com/"), {
+    provider: "recruitee",
+    token: "personio",
+  });
+  assert.deepEqual(
+    detectBoard("https://ffive.wd5.myworkdayjobs.com/en-US/f5jobs/job/San-Jose/SDE_RP1"),
+    { provider: "workday", token: "ffive.wd5.myworkdayjobs.com/f5jobs" },
+  );
+});
+
+test("buildSyncPayload prioritizes local India and city roles on multi-region boards", () => {
+  const mk = (id, loc) => ({
+    providerJobId: id,
+    title: `Role ${id}`,
+    department: "Engineering",
+    locationName: loc,
+    workplaceType: "hybrid",
+    applyUrl: `https://jobs.test/${id}`,
+    postedAt: null,
+  });
+  const mixed = [
+    ...Array.from({ length: 10 }, (_, idx) => mk(`us-${idx}`, "San Francisco, CA")),
+    mk("hyd-1", "Hyderabad, India"),
+    mk("blr-1", "Bengaluru, India"),
+  ];
+  const payload = buildSyncPayload(
+    { website: "https://global.test", city: "Bengaluru", country_code: "IN" },
+    "greenhouse",
+    mixed,
+    { maxJobs: 5 },
+  );
+  assert.deepEqual(
+    payload.map((row) => row.ats_job_id),
+    ["greenhouse:blr-1", "greenhouse:hyd-1"],
+  );
+});
+
+test("buildSyncPayload excludes jobs posted more than 30 days ago while keeping undated jobs", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const mk = (id, postedAt) => ({
+    providerJobId: id,
+    title: `Role ${id}`,
+    department: "Engineering",
+    locationName: "Bengaluru, India",
+    workplaceType: "hybrid",
+    applyUrl: `https://jobs.test/${id}`,
+    postedAt,
+  });
+
+  const jobs = [
+    mk("fresh", "2026-11-20T00:00:00Z"),
+    mk("boundary", "2026-11-04T12:00:00Z"),
+    mk("stale", "2026-11-04T11:59:59Z"),
+    mk("ancient", "2025-01-01T00:00:00Z"),
+    mk("undated", null),
+  ];
+
+  assert.equal(isJobWithinMaxAge("2026-11-04T12:00:00Z", 30, now), true);
+  assert.equal(isJobWithinMaxAge("2026-11-04T11:59:59Z", 30, now), false);
+  assert.equal(filterRecentJobs(jobs, 30, now).length, 3);
+
+  const payload = buildSyncPayload(
+    { website: "https://global.test", city: "Bengaluru", country_code: "IN" },
+    "greenhouse",
+    jobs,
+    { maxJobs: 10, now },
+  );
+  assert.deepEqual(
+    payload.map((row) => row.ats_job_id),
+    ["greenhouse:fresh", "greenhouse:boundary", "greenhouse:undated"],
+  );
+});
+
+test("parseWorkdayPostedOn converts Workday relative labels and treats 30+ Days Ago as stale", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  assert.equal(parseWorkdayPostedOn("Posted Today", now), "2026-12-04T12:00:00.000Z");
+  assert.equal(parseWorkdayPostedOn("Posted Yesterday", now), "2026-12-03T12:00:00.000Z");
+  assert.equal(parseWorkdayPostedOn("Posted 14 Days Ago", now), "2026-11-20T12:00:00.000Z");
+  assert.equal(isJobWithinMaxAge(parseWorkdayPostedOn("Posted 14 Days Ago", now), 30, now), true);
+  const thirtyPlus = parseWorkdayPostedOn("Posted 30+ Days Ago", now);
+  assert.equal(thirtyPlus, "2026-11-03T12:00:00.000Z");
+  assert.equal(isJobWithinMaxAge(thirtyPlus, 30, now), false);
+  assert.equal(parseWorkdayPostedOn(null, now), null);
 });

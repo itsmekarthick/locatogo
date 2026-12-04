@@ -44,7 +44,11 @@ async function refreshFromBoard(ownerId: string): Promise<boolean> {
     ownsBoard: true,
     loadBoardJobs: async (board) => {
       try {
-        return await fetchJobs(board, { signal });
+        return await fetchJobs(board, {
+          signal,
+          city: owner.city ?? undefined,
+          country: owner.country_code ?? undefined,
+        });
       } catch (err) {
         // A board that no longer exists has no roles; only transient errors should be retried.
         if (err instanceof Error && /returned 404\b/.test(err.message)) return [];

@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   buildSyncPayload,
+  DEFAULT_MAX_JOB_AGE_DAYS,
   detectBoard,
+  filterRecentJobs,
   findBoardOwner,
   type Board,
   type ExternalJob,
@@ -28,6 +30,8 @@ export interface SyncableCompany {
 
 export interface SyncListingJobsOptions {
   maxJobs?: number;
+  /** Excludes roles whose known `postedAt` exceeds this age in days (defaults to 30; pass `null` to disable). */
+  maxAgeDays?: number | null;
   includeCareerPage?: boolean;
   defaultDepartment?: string;
   /**
@@ -36,7 +40,7 @@ export interface SyncListingJobsOptions {
    */
   ownsBoard?: boolean;
   /** Shared board fetcher so a sweep downloads each ATS board once. */
-  loadBoardJobs?: (board: Board) => Promise<ExternalJob[]>;
+  loadBoardJobs?: (board: Board, company?: SyncableCompany) => Promise<ExternalJob[]>;
 }
 
 export interface SyncListingJobsResult {
@@ -107,7 +111,14 @@ export async function syncListingJobs(
   try {
     if (board) {
       ownsBoard = options.ownsBoard ?? (await resolveBoardOwnership(supabase, company, board));
-      if (ownsBoard) rawJobs = await (options.loadBoardJobs ? options.loadBoardJobs(board) : fetchJobs(board));
+      if (ownsBoard) {
+        rawJobs = await (options.loadBoardJobs
+          ? options.loadBoardJobs(board, company)
+          : fetchJobs(board, {
+              city: company.city ?? undefined,
+              country: company.country_code ?? undefined,
+            }));
+      }
     } else {
       rawJobs = await fetchCareerPageJobs(sourceUrl!);
     }
@@ -115,10 +126,12 @@ export async function syncListingJobs(
     return failed(err instanceof Error ? err.message : String(err), ownsBoard);
   }
 
+  const maxAgeDays = options.maxAgeDays === undefined ? DEFAULT_MAX_JOB_AGE_DAYS : options.maxAgeDays;
+  const nowMs = Date.now();
   const payload = ownsBoard
-    ? buildSyncPayload(company, board?.provider || "career-page", rawJobs, options)
+    ? buildSyncPayload(company, board?.provider || "career-page", rawJobs, { ...options, maxAgeDays, now: nowMs })
     : [];
-  const reportedJobs = ownsBoard ? rawJobs.length : 0;
+  const reportedJobs = ownsBoard ? filterRecentJobs(rawJobs, maxAgeDays, nowMs).length : 0;
 
   const { data, error } = await supabase.rpc("sync_listing_jobs", {
     p_listing_id: company.id,

@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { parse } from "csv-parse/sync";
 import * as fs from "fs";
 import { z } from "zod";
+import { isJobWithinMaxAge } from "../../src/lib/jobs/boards";
 import { detectBoard, fetchCareerPageJobs, fetchJobs } from "../../src/lib/jobs/providers";
 
 const env: Record<string, string> = {};
@@ -172,37 +173,72 @@ function normalizeCompanies(value: unknown): CompanyInput[] {
   });
 }
 
+const US_CITY_DOMAIN_SLUG: Record<string, string> = {
+  "san francisco": "siliconvalley",
+  "palo alto": "siliconvalley",
+  "mountain view": "siliconvalley",
+  "menlo park": "siliconvalley",
+  "new york": "new-york",
+  washington: "new-york",
+  philadelphia: "new-york",
+  boston: "boston",
+  cambridge: "boston",
+  seattle: "seattle",
+  portland: "seattle",
+  austin: "austin",
+  dallas: "austin",
+  houston: "austin",
+  chicago: "chicago",
+  detroit: "chicago",
+  minneapolis: "chicago",
+  denver: "denver",
+  "salt lake city": "denver",
+  atlanta: "atlanta",
+  raleigh: "atlanta",
+  miami: "atlanta",
+  "los angeles": "los-angeles",
+  "san diego": "san-diego",
+};
+
 async function getContext(supabase: SupabaseClient) {
   const { data: domains, error: domainError } = await supabase
     .from("domains")
-    .select("id, tenant_id")
-    .order("created_at")
-    .limit(100);
-  if (domainError || !domains?.length) throw new Error(`Unable to find a domain: ${domainError?.message || "unknown error"}`);
+    .select("id, slug, tenant_id")
+    .in("slug", Array.from(new Set(Object.values(US_CITY_DOMAIN_SLUG))));
+  if (domainError || !domains?.length) {
+    throw new Error(`Unable to find US metro domains: ${domainError?.message || "unknown error"}`);
+  }
 
-  for (const domain of domains) {
-    const { data: domainCategory } = await supabase
-      .from("categories")
-      .select("id")
-      .eq("tenant_id", domain.tenant_id)
-      .eq("domain_id", domain.id)
-      .order("sort_order")
-      .limit(1)
-      .maybeSingle();
-    if (domainCategory) return { tenantId: domain.tenant_id, domainId: domain.id, categoryId: domainCategory.id };
+  const domainBySlug = new Map(domains.map((domain) => [domain.slug, domain]));
+  const fallbackDomain = domainBySlug.get("siliconvalley") || domains[0];
+  const tenantId = fallbackDomain.tenant_id;
 
+  const { data: techCategory } = await supabase
+    .from("categories")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .eq("slug", "tech-coworking")
+    .is("domain_id", null)
+    .maybeSingle();
+
+  let categoryId = techCategory?.id;
+  if (!categoryId) {
     const { data: sharedCategory } = await supabase
       .from("categories")
       .select("id")
-      .eq("tenant_id", domain.tenant_id)
+      .eq("tenant_id", tenantId)
       .is("domain_id", null)
       .order("sort_order")
       .limit(1)
       .maybeSingle();
-    if (sharedCategory) return { tenantId: domain.tenant_id, domainId: domain.id, categoryId: sharedCategory.id };
+    categoryId = sharedCategory?.id;
   }
+  if (!categoryId) throw new Error("Unable to find a category attached to US domains");
 
-  throw new Error("Unable to find a category attached to any available domain");
+  const resolveDomainId = (city: string) =>
+    domainBySlug.get(US_CITY_DOMAIN_SLUG[city.trim().toLowerCase()] || "siliconvalley")?.id || fallbackDomain.id;
+
+  return { tenantId, categoryId, resolveDomainId };
 }
 
 async function syncJobs(supabase: SupabaseClient, company: { id: string; tenant_id: string; title: string; careers_url: string | null; website: string | null }) {
@@ -211,7 +247,9 @@ async function syncJobs(supabase: SupabaseClient, company: { id: string; tenant_
   if (!sourceUrl) return 0;
 
   const jobs = board ? await fetchJobs(board) : await fetchCareerPageJobs(sourceUrl);
-  const records = jobs.filter((job) => job.applyUrl && job.applyUrl !== "#").map((job) => ({
+  const records = jobs
+    .filter((job) => job.applyUrl && job.applyUrl !== "#" && isJobWithinMaxAge(job.postedAt))
+    .map((job) => ({
     tenant_id: company.tenant_id,
     listing_id: company.id,
     title: job.title,
@@ -260,7 +298,7 @@ async function main() {
   const companies = normalizeCompanies(await readSource(source, configuredLimit > 0 ? configuredLimit : undefined));
   const rows = companies.map((company) => ({
     tenant_id: context.tenantId,
-    domain_id: context.domainId,
+    domain_id: context.resolveDomainId(company.city),
     category_id: context.categoryId,
     title: company.name,
     slug: company.slug,
@@ -287,7 +325,7 @@ async function main() {
   const { data: saved, error: savedError } = await supabase
     .from("listings")
     .select("id, tenant_id, title, careers_url, website")
-    .eq("domain_id", context.domainId)
+    .in("domain_id", Array.from(new Set(rows.map((row) => row.domain_id))))
     .in("slug", rows.map((row) => row.slug));
   if (savedError || !saved) throw savedError || new Error("Could not reload upserted companies");
 
