@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { GLOBAL_TECH_HUBS, hubCityTerms } from "@/lib/constants/tech-hubs";
+import { ALL_COMPANIES, loadAtlasSummary, loadHubView } from "@/lib/atlas/hub-engine";
+import { GLOBAL_TECH_HUBS } from "@/lib/constants/tech-hubs";
 import { EMPTY_FACETS, type JobFacets } from "@/lib/jobs/taxonomy";
 import { buildScoringContext, rankJobs } from "@/lib/matching/score";
 import { EXPERIENCE_LEVELS, type ExperienceLevel, type MatchJob, type MatchProfile, type WorkplaceType } from "@/lib/matching/types";
@@ -49,34 +50,33 @@ const asWorkplace = (value: string | null): WorkplaceType | null => (value === "
 
 type JobRow = { id: string; title: string; department: string | null; location_name: string | null; workplace_type: string | null; experience_level: string | null; listing_id: string | null };
 
-async function loadTours(supabase: SupabaseClient): Promise<HubTour[]> {
+/** Hub totals and leaders come from the hub engine, so the hero tour shows the same numbers as the explorer. */
+async function loadTours(): Promise<HubTour[]> {
   const hubs = TOUR_HUBS.flatMap((id) => {
     const hub = GLOBAL_TECH_HUBS.find((candidate) => candidate.id === id);
     return hub ? [hub] : [];
   });
+  const summary = await loadAtlasSummary().catch((error) => {
+    console.error("Landing hub summary failed:", error);
+    return null;
+  });
   return Promise.all(
     hubs.map(async (hub) => {
-      const terms = hubCityTerms(hub.id);
-      const [{ data: facets }, { data: top }] = await Promise.all([
-        supabase.rpc("tech_atlas_job_facets", { p_city_terms: terms, p_country: null, p_levels: [], p_workplaces: [], p_categories: [], p_freshers: false }),
-        supabase
-          .from("listings")
-          .select("id, title, website, active_jobs_count")
-          .eq("status", "published")
-          .not("company_type", "is", null)
-          .or(terms.map((term) => `city.ilike.%${term.replace(/[,()%*\\"':;]/g, " ").trim()}%`).join(","))
-          .order("active_jobs_count", { ascending: false })
-          .limit(3),
-      ]);
-      const counts = (facets ?? EMPTY_FACETS) as JobFacets;
+      const top = await loadHubView(ALL_COMPANIES(hub.id))
+        .then(({ view }) => view.sorted("jobs").slice(0, 3))
+        .catch((error) => {
+          console.error(`Landing leaders for ${hub.id} failed:`, error);
+          return [];
+        });
+      const totals = summary?.hubs[hub.id];
       return {
         id: hub.id,
         name: hub.id === "silicon-valley" ? "Silicon Valley" : hub.id === "new-york" ? "New York" : hub.name,
         lat: hub.lat,
         lng: hub.lng,
-        roles: Number(counts.roles ?? 0),
-        companies: counts.companies?.length ?? 0,
-        top: ((top ?? []) as { id: string; title: string; website: string | null; active_jobs_count: number | null }[]).map((row) => ({ id: row.id, title: plainName(row.title), website: row.website, jobs: row.active_jobs_count ?? 0 })),
+        roles: totals?.roles ?? 0,
+        companies: totals?.hiring ?? 0,
+        top: top.map((company) => ({ id: company.id, title: plainName(company.title), website: company.website, jobs: company.active_jobs_count })),
       };
     }),
   );
@@ -173,18 +173,19 @@ export async function loadLandingLive(supabase: SupabaseClient, totals: { compan
     supabase.rpc("tech_atlas_job_facets", { p_city_terms: null, p_country: null, p_levels: [], p_workplaces: [], p_categories: [], p_freshers: false }),
     supabase.from("company_jobs").select("id", { count: "exact", head: true }).eq("is_active", true).gte("posted_at", weekAgo),
     supabase.from("company_jobs").select("id", { count: "exact", head: true }).eq("is_active", true).gte("posted_at", dayAgo),
-    loadTours(supabase),
+    loadTours(),
     loadFresherRoles(supabase),
     loadDemoMatches(supabase),
   ]);
 
-  const facetCounts = (facets ?? EMPTY_FACETS) as JobFacets;
+  // The global RPC lists hiring companies as [listing_id, roles] pairs; the hero shows how many there are.
+  const { companies: hiring, ...facetCounts } = (facets ?? { ...EMPTY_FACETS, companies: null }) as Omit<JobFacets, "companies"> & { companies: unknown[] | null };
   return {
     roles: Number(facetCounts.roles ?? 0),
-    companies: facetCounts.companies?.length ?? totals.companies,
+    companies: Array.isArray(hiring) ? hiring.length : totals.companies,
     weekRoles: weekRoles ?? 0,
     dayRoles: dayRoles ?? 0,
-    facets: { ...facetCounts, freshers: Number(facetCounts.freshers ?? 0), companies: [] },
+    facets: { ...facetCounts, freshers: Number(facetCounts.freshers ?? 0), companies: Array.isArray(hiring) ? hiring.length : 0 },
     tours,
     fresherRoles,
     demoProfile: DEMO_PROFILE_LABEL,

@@ -33,8 +33,13 @@ test("Atlas keeps the loaded list bounded and interactions independent", options
     await pin.waitFor({ timeout: 60_000 });
     assert.ok(await list.locator("[data-listing-id]").count() <= 30, "Only a small window of rows should be mounted");
 
-    await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-    await list.locator(`[role="listitem"][aria-posinset="${total}"]`).waitFor();
+    // The list loads the hub page by page as it nears the end; scrolling must reach every company of the total.
+    const last = list.locator(`[role="listitem"][aria-posinset="${total}"]`);
+    for (let attempt = 0; attempt < 400 && (await last.count()) === 0; attempt += 1) {
+      await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      await page.waitForTimeout(100);
+    }
+    await last.waitFor();
     assert.ok(await list.locator("[data-listing-id]").count() <= 30, "Scrolling should not accumulate rows");
     const beforeHover = await scroller.evaluate((element) => element.scrollTop);
     await pin.hover();

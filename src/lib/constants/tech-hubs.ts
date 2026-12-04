@@ -122,6 +122,23 @@ export const TECH_SECTORS = [
   { id: "vc_accelerator", name: "VC & Accelerators", icon: "📈" },
 ];
 
+// A hub is a domain: its companies are the listings with that domain_id. Slugs match except for these.
+const HUB_DOMAIN_SLUG_OVERRIDES: Record<string, string> = {
+  bengaluru: "bangalore",
+  "delhi-ncr": "delhi",
+  "silicon-valley": "siliconvalley",
+};
+
+export function hubDomainSlug(hubId: string): string {
+  return HUB_DOMAIN_SLUG_OVERRIDES[hubId] ?? hubId;
+}
+
+export function hubIdForDomainSlug(domainSlug: string): string | undefined {
+  const override = Object.entries(HUB_DOMAIN_SLUG_OVERRIDES).find(([, slug]) => slug === domainSlug)?.[0];
+  const hubId = override ?? domainSlug;
+  return GLOBAL_TECH_HUBS.some((hub) => hub.id === hubId) ? hubId : undefined;
+}
+
 export const TECH_STAGES = [
   "all",
   "GCC",

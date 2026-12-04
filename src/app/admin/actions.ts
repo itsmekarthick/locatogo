@@ -1067,7 +1067,15 @@ export async function bulkInsertOnlinePlaces(
         .single();
 
       if (insertedListing && place.jobs && place.jobs.length > 0) {
-        const jobsToInsert = place.jobs.map((j, index) => ({
+        const seenApplyUrls = new Set<string>();
+        const jobsToInsert = place.jobs
+          .filter((j) => {
+            const applyUrl = j.apply?.trim();
+            if (!applyUrl || seenApplyUrls.has(applyUrl)) return false;
+            seenApplyUrls.add(applyUrl);
+            return true;
+          })
+          .map((j, index) => ({
           tenant_id: tenant.id,
           listing_id: insertedListing.id,
           title: j.title,
@@ -1075,7 +1083,7 @@ export async function bulkInsertOnlinePlaces(
           location_name: `${place.locality || place.city || "Bengaluru"}, India`,
           workplace_type: j.type,
           salary_range: j.salary || null,
-          apply_url: j.apply,
+          apply_url: j.apply.trim(),
           ats_job_id: `mock:${Date.now()}:${index}`,
           posted_at: new Date().toISOString(),
           is_active: true,
@@ -1158,15 +1166,26 @@ export async function syncCompanyCareers({
     .eq("tenant_id", tenant.id)
     .eq("listing_id", listingId);
 
-  // 3. Batch insert fresh jobs
-  const jobsToInsert = jobs.map((j) => ({
+  // 3. Batch insert fresh jobs; one row per ATS id and apply URL, matching the active-role unique index.
+  const seenJobIds = new Set<string>();
+  const seenApplyUrls = new Set<string>();
+  const uniqueJobs = jobs.filter((j) => {
+    const applyUrl = j.applyUrl?.trim();
+    if (!j.title?.trim() || !applyUrl || seenApplyUrls.has(applyUrl) || (j.atsJobId && seenJobIds.has(j.atsJobId))) {
+      return false;
+    }
+    seenApplyUrls.add(applyUrl);
+    if (j.atsJobId) seenJobIds.add(j.atsJobId);
+    return true;
+  });
+  const jobsToInsert = uniqueJobs.map((j) => ({
     tenant_id: tenant.id,
     listing_id: listingId,
-    title: j.title,
+    title: j.title.trim(),
     department: j.department,
     location_name: j.locationName,
     workplace_type: j.workplaceType,
-    apply_url: j.applyUrl,
+    apply_url: j.applyUrl.trim(),
     ats_job_id: j.atsJobId,
     is_active: true,
     posted_at: j.postedAt,
@@ -1187,7 +1206,8 @@ export async function syncCompanyCareers({
   await supabase
     .from("listings")
     .update({
-      active_jobs_count: jobs.length,
+      active_jobs_count: uniqueJobs.length,
+      ats_open_roles_count: jobs.length,
       careers_url: careersUrl || undefined,
     })
     .eq("id", listingId)
@@ -1198,7 +1218,7 @@ export async function syncCompanyCareers({
   revalidatePath("/tech-atlas");
   revalidatePath("/admin/listings");
 
-  return { success: true, count: jobs.length };
+  return { success: true, count: uniqueJobs.length };
 }
 
 export async function createAdSlotAction(formData: FormData): Promise<{ success: boolean; id: string }> {

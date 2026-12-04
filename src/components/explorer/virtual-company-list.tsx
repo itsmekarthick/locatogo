@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { CompanyDetail } from "@/components/company-detail-drawer";
 import { CompanyListCard } from "@/components/explorer/company-card";
 import { getVirtualRange, type VirtualRange } from "@/lib/utils/virtual-window";
@@ -10,6 +10,12 @@ const OVERSCAN = 500;
 
 type Props = {
   companies: CompanyDetail[];
+  /** All matching companies, of which `companies` are the ones loaded so far. */
+  total?: number;
+  /** Called when the rendered window nears the last loaded company and more exist. */
+  onEndReached?: () => void;
+  /** Shown after the loaded companies while the next page loads or has failed. */
+  footer?: ReactNode;
   scrollerRef: RefObject<HTMLDivElement | null>;
   hubName: string;
   selectedId: string | null;
@@ -58,6 +64,9 @@ function MeasuredRow({
 
 export function VirtualCompanyList({
   companies,
+  total = companies.length,
+  onEndReached,
+  footer,
   scrollerRef,
   hubName,
   selectedId,
@@ -135,6 +144,11 @@ export function VirtualCompanyList({
     return visible.sort((a, b) => a - b);
   }, [companies, focusedId, range]);
 
+  // Ask for the next page while about a screen of loaded rows remains below the window.
+  useEffect(() => {
+    if (onEndReached && companies.length < total && range.end >= companies.length - 10) onEndReached();
+  }, [companies.length, onEndReached, range.end, total]);
+
   const moveFocus = (index: number) => {
     const scroller = scrollerRef.current;
     const list = listRef.current;
@@ -156,7 +170,7 @@ export function VirtualCompanyList({
         <MeasuredRow
           company={company}
           index={index}
-          total={companies.length}
+          total={total}
           onMeasure={onMeasure}
           hubName={hubName}
           jobCount={jobCount(company)}
@@ -200,6 +214,7 @@ export function VirtualCompanyList({
       {lastRenderedIndex < companies.length && (
         <div aria-hidden="true" style={{ height: offsets[companies.length] - offsets[lastRenderedIndex] }} />
       )}
+      {footer}
       <div className="h-20 md:h-4" aria-hidden="true" />
     </div>
   );

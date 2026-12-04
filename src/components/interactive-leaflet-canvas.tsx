@@ -7,6 +7,8 @@ import { memo, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { MapContainer, Marker, Popup, Tooltip, TileLayer, Circle, useMap, useMapEvents } from "react-leaflet";
 import Supercluster from "supercluster";
 import { createMapClusterIndex, type ClusterStats } from "@/lib/map/clustering";
+import type { MapFeature } from "@/lib/atlas/hub-model";
+import type { ClusterBox, ClusterSource } from "@/components/explorer/use-hub-data";
 import { getMapTileConfiguration } from "@/lib/map/provider";
 import type { PlaceListing } from "@/components/modern-directory-explorer";
 import { generateUberRideLink } from "@/lib/services/transit-links";
@@ -300,43 +302,65 @@ function getClusterIcon(count: number, hasHiring: boolean) {
   return icon;
 }
 
+type ClusterLeaf = { id: string; title: string };
+type LeafLoader = (clusterId: number, offset: number, limit: number) => Promise<{ total: number; items: ClusterLeaf[] }>;
+
 function ClusterPopupContent({
   clusterId,
   count,
-  index,
+  loadLeaves,
   onSelect,
   isTechAtlas,
 }: {
   clusterId: number;
   count: number;
-  index: MapClusterIndex;
+  loadLeaves: LeafLoader;
   onSelect: (id: string) => void;
   isTechAtlas: boolean;
 }) {
   const map = useMap();
   const [page, setPage] = useState(0);
+  const [loaded, setLoaded] = useState<{ page: number; leaves: ClusterLeaf[] } | null>(null);
+  const [failedPage, setFailedPage] = useState<number | null>(null);
   const pageSize = 10;
-  const leaves = useMemo(() => index.getLeaves(clusterId, pageSize, page * pageSize), [clusterId, index, page]);
+
+  useEffect(() => {
+    let live = true;
+    loadLeaves(clusterId, page * pageSize, pageSize)
+      .then((result) => live && setLoaded({ page, leaves: result.items }))
+      .catch(() => live && setFailedPage(page));
+    return () => {
+      live = false;
+    };
+  }, [clusterId, loadLeaves, page]);
+
+  const leaves = loaded?.page === page ? loaded.leaves : null;
 
   return (
     <div className="min-w-[220px] max-w-[280px] p-2 font-sans">
       <p className="mb-2 text-sm font-semibold text-fg">
         {count.toLocaleString()} {isTechAtlas ? "companies" : "places"} at this location
       </p>
-      <div className="max-h-64 overflow-y-auto">
-        {leaves.map((leaf) => (
-          <button
-            key={leaf.properties.id}
-            type="button"
-            className="focus-ring block min-h-11 w-full rounded-lg px-2 text-left text-sm text-fg hover:bg-surface-3"
-            onClick={() => {
-              onSelect(leaf.properties.id);
-              map.closePopup();
-            }}
-          >
-            {leaf.properties.title}
-          </button>
-        ))}
+      <div className="max-h-64 overflow-y-auto" aria-busy={!leaves}>
+        {leaves
+          ? leaves.map((leaf) => (
+              <button
+                key={leaf.id}
+                type="button"
+                className="focus-ring block min-h-11 w-full rounded-lg px-2 text-left text-sm text-fg hover:bg-surface-3"
+                onClick={() => {
+                  onSelect(leaf.id);
+                  map.closePopup();
+                }}
+              >
+                {leaf.title}
+              </button>
+            ))
+          : failedPage === page
+            ? <p className="px-2 py-3 text-sm text-fg-muted">These companies could not be loaded.</p>
+            : Array.from({ length: Math.min(pageSize, count) }, (_, index) => (
+                <div key={index} className="mx-2 my-3 h-4 animate-pulse rounded bg-surface-3" />
+              ))}
       </div>
       {count > pageSize && (
         <div className="mt-2 flex items-center justify-between gap-2">
@@ -359,7 +383,8 @@ const ClusterMarker = memo(function ClusterMarker({
   longitude,
   count,
   hasHiring,
-  index,
+  expansionZoom,
+  loadLeaves,
   onSelect,
   isTechAtlas,
 }: {
@@ -368,18 +393,24 @@ const ClusterMarker = memo(function ClusterMarker({
   longitude: number;
   count: number;
   hasHiring: boolean;
-  index: MapClusterIndex;
+  expansionZoom: number;
+  loadLeaves: LeafLoader;
   onSelect: (id: string) => void;
   isTechAtlas: boolean;
 }) {
   const map = useMap();
-  const [tooltipLoaded, setTooltipLoaded] = useState(false);
+  const [preview, setPreview] = useState<ClusterLeaf[] | null>(null);
+  const previewRequested = useRef(false);
   const [popupOpen, setPopupOpen] = useState(false);
   const icon = getClusterIcon(count, hasHiring);
-  const leaves = useMemo(
-    () => tooltipLoaded ? index.getLeaves(clusterId, 3) : [],
-    [clusterId, index, tooltipLoaded],
-  );
+
+  const loadPreview = () => {
+    if (previewRequested.current) return;
+    previewRequested.current = true;
+    loadLeaves(clusterId, 0, 3).then((result) => setPreview(result.items), () => {
+      previewRequested.current = false;
+    });
+  };
 
   return (
     <Marker
@@ -387,9 +418,8 @@ const ClusterMarker = memo(function ClusterMarker({
       icon={icon}
       title={`${count} ${isTechAtlas ? "companies" : "places"}`}
       eventHandlers={{
-        mouseover: () => setTooltipLoaded(true),
+        mouseover: loadPreview,
         click: (event) => {
-          const expansionZoom = index.getClusterExpansionZoom(clusterId);
           if (expansionZoom > map.getMaxZoom()) {
             setPopupOpen(true);
             event.target.openPopup();
@@ -403,15 +433,15 @@ const ClusterMarker = memo(function ClusterMarker({
       <Tooltip direction="top" offset={[0, -16]} opacity={1} className="lg-tooltip">
         <div className="max-w-[220px] font-sans">
           <div className="flex items-center justify-between gap-2 border-b border-line pb-1.5 text-xs font-medium text-fg">
-            <span>{count} {isTechAtlas ? "companies" : "places"}</span>
+            <span>{count.toLocaleString()} {isTechAtlas ? "companies" : "places"}</span>
             {hasHiring && (
               <span className="rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">Hiring</span>
             )}
           </div>
-          {leaves.length > 0 && (
+          {preview && preview.length > 0 && (
             <div className="space-y-0.5 py-1.5 text-[11px] text-fg-muted">
-              {leaves.map((leaf) => <div key={leaf.properties.id} className="truncate">{leaf.properties.title}</div>)}
-              {count > leaves.length && <div className="pt-0.5 text-[10px] text-fg-subtle">+{count - leaves.length} more</div>}
+              {preview.map((leaf) => <div key={leaf.id} className="truncate">{leaf.title}</div>)}
+              {count > preview.length && <div className="pt-0.5 text-[10px] text-fg-subtle">+{(count - preview.length).toLocaleString()} more</div>}
             </div>
           )}
           <div className="text-[10px] font-medium text-accent-text">Click to explore</div>
@@ -422,7 +452,7 @@ const ClusterMarker = memo(function ClusterMarker({
           <ClusterPopupContent
             clusterId={clusterId}
             count={count}
-            index={index}
+            loadLeaves={loadLeaves}
             onSelect={onSelect}
             isTechAtlas={isTechAtlas}
           />
@@ -808,6 +838,7 @@ function MapUpdater({
   hubNavTrigger = 0,
   flyToUserTrigger,
   searchQuery,
+  searchBounds,
   isTechAtlas,
   bottomInset = 0,
 }: {
@@ -819,6 +850,7 @@ function MapUpdater({
   hubNavTrigger?: number;
   flyToUserTrigger: number;
   searchQuery?: string;
+  searchBounds?: ClusterBox | null;
   isTechAtlas?: boolean;
   bottomInset?: number;
 }) {
@@ -893,7 +925,15 @@ function MapUpdater({
   // 4. Searching: Only trigger fitBounds when user explicitly enters a search query
   // (Prevents background listing streaming from overriding user zoom or 5km initial view)
   useEffect(() => {
-    if (!located.length) return;
+    // With server data, fit the exact bounds of every match; null means they are still loading for this query.
+    if (searchBounds === null) return;
+    const points: { latitude: number; longitude: number }[] = searchBounds
+      ? [
+          { latitude: searchBounds[1], longitude: searchBounds[0] },
+          { latitude: searchBounds[3], longitude: searchBounds[2] },
+        ]
+      : located;
+    if (!points.length) return;
 
     const currentSearch = (searchQuery || "").trim().toLowerCase();
     const isSearchChanged = currentSearch !== prevSearchRef.current;
@@ -901,13 +941,13 @@ function MapUpdater({
     if (isSearchChanged && currentSearch.length > 0) {
       prevSearchRef.current = currentSearch;
 
-      if (located.length === 1) {
-        const item = located[0];
+      if (points.length === 1 || (searchBounds && searchBounds[0] === searchBounds[2] && searchBounds[1] === searchBounds[3])) {
+        const item = points[0];
         map.flyTo([item.latitude, item.longitude], 16, { duration: 0.8 });
-      } else if (located.length > 1) {
+      } else if (points.length > 1) {
         try {
-          const lats = located.map((l) => l.latitude);
-          const lngs = located.map((l) => l.longitude);
+          const lats = points.map((l) => l.latitude);
+          const lngs = points.map((l) => l.longitude);
           const minLat = Math.min(...lats);
           const maxLat = Math.max(...lats);
           const minLng = Math.min(...lngs);
@@ -936,13 +976,38 @@ function MapUpdater({
     } else if (isSearchChanged) {
       prevSearchRef.current = currentSearch;
     }
-  }, [located, searchQuery, map]);
+  }, [located, searchBounds, searchQuery, map]);
 
   return null;
 }
 
+type LayerFeature =
+  | Extract<MapFeature, { kind: "cluster" }>
+  | { kind: "point"; pin: MapPoint };
+
+function localClusterSource(index: MapClusterIndex): (bbox: ClusterBox, zoom: number) => LayerFeature[] {
+  return (bbox, zoom) =>
+    index.getClusters(bbox, zoom).map((feature): LayerFeature => {
+      const [longitude, latitude] = feature.geometry.coordinates;
+      const properties = feature.properties;
+      if ("cluster" in properties && properties.cluster) {
+        return {
+          kind: "cluster",
+          id: properties.cluster_id,
+          latitude,
+          longitude,
+          count: properties.point_count,
+          hiring: properties.hiringCount,
+          expansionZoom: index.getClusterExpansionZoom(properties.cluster_id),
+        };
+      }
+      return { kind: "point", pin: properties as MapPoint };
+    });
+}
+
 function ClusteredMarkersLayer({
   locatedListings,
+  clusterSource,
   activePlaceId,
   highlightedPlaceId = null,
   setActivePlaceId,
@@ -952,7 +1017,8 @@ function ClusteredMarkersLayer({
   commuteOrigin = null,
   commuteRadiusKm = null,
 }: {
-  locatedListings: (PlaceListing & { latitude: number; longitude: number })[];
+  locatedListings: MapPoint[];
+  clusterSource?: ClusterSource;
   activePlaceId: string | null;
   highlightedPlaceId?: string | null;
   setActivePlaceId: (id: string | null) => void;
@@ -963,8 +1029,7 @@ function ClusteredMarkersLayer({
   commuteRadiusKm?: number | null;
 }) {
   const map = useMap();
-  const [bounds, setBounds] = useState<[number, number, number, number] | null>(null);
-  const [zoom, setZoom] = useState<number>(map.getZoom());
+  const [view, setView] = useState<{ bounds: ClusterBox; zoom: number } | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const updateBounds = useCallback(() => {
@@ -974,8 +1039,11 @@ function ClusteredMarkersLayer({
       const size = map.getSize();
       const northWest = map.containerPointToLatLng([-padding, -padding]);
       const southEast = map.containerPointToLatLng([size.x + padding, size.y + padding]);
-      setBounds([northWest.lng, southEast.lat, southEast.lng, northWest.lat]);
-      setZoom(map.getZoom());
+      const zoom = map.getZoom();
+      setView({
+        bounds: [northWest.lng, southEast.lat, southEast.lng, northWest.lat],
+        zoom: Number.isFinite(zoom) ? Math.max(0, Math.min(22, Math.floor(zoom))) : 0,
+      });
     });
   }, [map]);
 
@@ -991,23 +1059,62 @@ function ClusteredMarkersLayer({
     };
   }, [updateBounds]);
 
-  const supercluster = useMemo(() => createMapClusterIndex(locatedListings), [locatedListings]);
+  const localIndex = useMemo(
+    () => (clusterSource ? null : createMapClusterIndex(locatedListings)),
+    [clusterSource, locatedListings],
+  );
+  const localFeatures = useMemo(
+    () => (localIndex && view ? localClusterSource(localIndex)(view.bounds, view.zoom) : null),
+    [localIndex, view],
+  );
 
-  const visibleClusters = useMemo(() => {
-    if (!bounds || !Number.isFinite(zoom)) return [];
-    const clampedZoom = Math.max(0, Math.min(22, Math.floor(zoom)));
-    return supercluster.getClusters(bounds, clampedZoom);
-  }, [supercluster, bounds, zoom]);
+  // Server clusters: answer synchronously from cache when possible, otherwise keep the previous features on screen
+  // until the debounced request for the new viewport returns.
+  const [remote, setRemote] = useState<{ key: string; features: LayerFeature[] } | null>(null);
+  const peeked = useMemo(
+    () => (clusterSource && view ? clusterSource.peek(view.bounds, view.zoom) : undefined),
+    [clusterSource, view],
+  );
+  useEffect(() => {
+    if (!clusterSource || !view || peeked) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      clusterSource
+        .load(view.bounds, view.zoom, controller.signal)
+        .then((features) => setRemote({ key: clusterSource.key, features }))
+        .catch((error) => {
+          if (!controller.signal.aborted) console.error("Could not load map clusters:", error);
+        });
+    }, 80);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [clusterSource, view, peeked]);
+
+  const visibleFeatures: LayerFeature[] = useMemo(() => {
+    if (!clusterSource) return localFeatures ?? [];
+    if (peeked) return peeked;
+    return remote?.key === clusterSource.key ? remote.features : [];
+  }, [clusterSource, localFeatures, peeked, remote]);
+
+  const loadLeaves = useMemo<LeafLoader>(() => {
+    if (clusterSource) return (id, offset, limit) => clusterSource.leaves(id, offset, limit);
+    return async (id, offset, limit) => {
+      if (!localIndex) return { total: 0, items: [] };
+      const leaves = localIndex.getLeaves(id, Infinity).map((leaf) => leaf.properties as MapPoint);
+      leaves.sort((a, b) => a.title.localeCompare(b.title));
+      return { total: leaves.length, items: leaves.slice(offset, offset + limit) };
+    };
+  }, [clusterSource, localIndex]);
 
   const selectedOverlay = useMemo(() => {
-    if (!activePlaceId || !bounds) return null;
-    const alreadyVisible = visibleClusters.some(
-      (feature) => !("cluster" in feature.properties) && feature.properties.id === activePlaceId,
-    );
+    if (!activePlaceId || !view) return null;
+    const alreadyVisible = visibleFeatures.some((feature) => feature.kind === "point" && feature.pin.id === activePlaceId);
     if (alreadyVisible) return null;
     const place = locatedListings.find((listing) => listing.id === activePlaceId);
     return place && map.getBounds().contains([place.latitude, place.longitude]) ? place : null;
-  }, [activePlaceId, bounds, locatedListings, map, visibleClusters]);
+  }, [activePlaceId, view, locatedListings, map, visibleFeatures]);
 
   // Mirror a hovered list card onto its pin with a class toggle, so the marker is not rebuilt.
   useEffect(() => {
@@ -1022,31 +1129,34 @@ function ClusteredMarkersLayer({
       pin.classList.remove("is-highlighted");
       if (marker) marker.style.zIndex = previousZ;
     };
-  }, [highlightedPlaceId, visibleClusters, map]);
+  }, [highlightedPlaceId, visibleFeatures, map]);
+
+  const zoom = view?.zoom ?? map.getZoom();
+  const hasCommute = Boolean(commuteOrigin && typeof commuteRadiusKm === "number" && commuteRadiusKm > 0);
 
   return (
     <>
-      {visibleClusters.map((cluster) => {
-        const [longitude, latitude] = cluster.geometry.coordinates;
-        if ("cluster" in cluster.properties && cluster.properties.cluster) {
+      {visibleFeatures.map((feature) => {
+        if (feature.kind === "cluster") {
           return (
             <ClusterMarker
-              key={`cluster-${cluster.properties.cluster_id}`}
-              clusterId={cluster.properties.cluster_id}
-              latitude={latitude}
-              longitude={longitude}
-              count={cluster.properties.point_count}
-              hasHiring={cluster.properties.hiringCount > 0}
-              index={supercluster}
+              key={`cluster-${feature.id}`}
+              clusterId={feature.id}
+              latitude={feature.latitude}
+              longitude={feature.longitude}
+              count={feature.count}
+              hasHiring={feature.hiring > 0}
+              expansionZoom={feature.expansionZoom}
+              loadLeaves={loadLeaves}
               onSelect={setActivePlaceId}
               isTechAtlas={isTechAtlas}
             />
           );
         }
 
-        const place = cluster.properties as MapPoint;
+        const place = feature.pin;
         const isOutsideCommute =
-          Boolean(commuteOrigin && typeof commuteRadiusKm === "number" && commuteRadiusKm > 0) &&
+          hasCommute &&
           calculateDistanceKm(commuteOrigin!.lat, commuteOrigin!.lng, place.latitude, place.longitude) > commuteRadiusKm!;
         return (
           <PlaceMarker
@@ -1211,6 +1321,8 @@ function MapControls({
 
 export default function InteractiveLeafletCanvas({
   locatedListings,
+  clusterSource,
+  searchBounds,
   activePlaceId,
   setActivePlaceId,
   hubCenter = null,
@@ -1242,6 +1354,10 @@ export default function InteractiveLeafletCanvas({
   isDroppingHomePin = false,
 }: {
   locatedListings: (PlaceListing & { latitude: number; longitude: number })[];
+  /** Server-side clusters covering every company; without it the map clusters `locatedListings` locally. */
+  clusterSource?: ClusterSource;
+  /** Exact bounds of every search match (null while loading); without it a search fits `locatedListings`. */
+  searchBounds?: ClusterBox | null;
   activePlaceId: string | null;
   setActivePlaceId: (id: string | null) => void;
   hubCenter?: { lat: number; lng: number; zoom?: number } | null;
@@ -1417,6 +1533,7 @@ export default function InteractiveLeafletCanvas({
           hubNavTrigger={hubNavTrigger}
           flyToUserTrigger={flyToUserTrigger}
           searchQuery={searchQuery}
+          searchBounds={searchBounds}
           isTechAtlas={isTechAtlas}
           bottomInset={bottomInset}
         />
@@ -1479,6 +1596,7 @@ export default function InteractiveLeafletCanvas({
 
         <ClusteredMarkersLayer
           locatedListings={locatedListings}
+          clusterSource={clusterSource}
           activePlaceId={activePlaceId}
           highlightedPlaceId={highlightedPlaceId}
           setActivePlaceId={setActivePlaceId}

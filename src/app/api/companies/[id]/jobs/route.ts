@@ -1,152 +1,132 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { detectBoard, findBoardOwner } from "@/lib/jobs/boards";
+import { fetchJobs } from "@/lib/jobs/providers";
+import { RefreshGate } from "@/lib/jobs/refresh-gate";
+import { syncListingJobs } from "@/lib/jobs/sync-batch";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
-import { detectBoard, fetchJobs } from "@/lib/jobs/providers";
-import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
+const JOB_COLUMNS =
+  "id, title, department, location_name, workplace_type, experience_level, salary_range, apply_url, posted_at";
+// The job sync stores at most 150 roles per listing, so one bounded read returns every stored role.
+const MAX_JOBS = 500;
+// Cloud Run only guarantees CPU while the request is open, so the live fetch must finish (or abort) inside it.
+const LIVE_FETCH_TIMEOUT_MS = 8_000;
+const MINUTE = 60_000;
 
-  if (!id) {
-    return NextResponse.json({ error: "Missing company id" }, { status: 400 });
-  }
+const liveRefresh = new RefreshGate({
+  successTtlMs: 6 * 60 * MINUTE,
+  baseRetryMs: MINUTE,
+  maxRetryMs: 6 * 60 * MINUTE,
+  maxEntries: 5_000,
+});
 
-  const requestedCity =
-    request.nextUrl.searchParams.get("city") ||
-    request.nextUrl.searchParams.get("location") ||
-    request.nextUrl.searchParams.get("hub");
+const paramsSchema = z.object({ id: z.string().uuid() });
 
-  const supabase = createSupabasePublicClient();
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
 
-  // Fetch listing details for context (city, careers URL, slug, title)
-  const { data: listing } = await supabase
+/** Fetches the owner listing's ATS board and stores it through `sync_listing_jobs`, like the scheduled sync. */
+async function refreshFromBoard(ownerId: string): Promise<boolean> {
+  const admin = createSupabaseAdminClient();
+  const { data: owner, error } = await admin
     .from("listings")
-    .select("id, tenant_id, title, slug, city, locality, careers_url")
-    .eq("id", id)
+    .select("id, tenant_id, title, city, country_code, careers_url, website, domain_id")
+    .eq("id", ownerId)
     .eq("status", "published")
     .maybeSingle();
+  if (error || !owner) return false;
 
-  const targetCity = requestedCity?.trim() || listing?.city?.trim() || "Bangalore";
-
-  // Find all sibling listing IDs sharing the same slug or title (handles multi-office company records)
-  let listingIds = [id];
-  if (listing) {
-    let siblingQuery = supabase.from("listings").select("id").eq("status", "published");
-    if (listing.slug) {
-      siblingQuery = siblingQuery.or(`slug.eq.${JSON.stringify(listing.slug)},title.ilike.${JSON.stringify(listing.title)}`);
-    } else {
-      siblingQuery = siblingQuery.ilike("title", listing.title);
-    }
-    const { data: siblings } = await siblingQuery;
-    if (siblings && siblings.length > 0) {
-      listingIds = Array.from(new Set([id, ...siblings.map((s: any) => s.id)]));
-    }
-  }
-
-  // 1. Fetch pre-ingested active jobs for this company across all office listings
-  const { data: storedJobs, error } = await supabase
-    .from("company_jobs")
-    .select(
-      "id, title, department, location_name, workplace_type, experience_level, salary_range, apply_url, posted_at, is_active"
-    )
-    .in("listing_id", listingIds)
-    .eq("is_active", true)
-    .order("posted_at", { ascending: false })
-    .limit(500);
-
-  if (error) {
-    console.error("Error fetching company jobs:", error);
-  }
-
-  if (storedJobs && storedJobs.length > 0) {
-    const localJobs = storedJobs.filter((j: any) =>
-      jobMatchesLocation(j.location_name, targetCity)
-    );
-    return NextResponse.json(
-      {
-        jobs: storedJobs,
-        allJobs: storedJobs,
-        targetCity,
-        localCount: localJobs.length,
-        total: storedJobs.length,
-        source: "cache",
-      },
-      {
-        headers: {
-          "Cache-Control": "public, s-maxage=600, stale-while-revalidate=86400",
-        },
-      }
-    );
-  }
-
-  // 2. If no jobs are in company_jobs yet, check if the listing has a careers_url to live-fetch
-  if (listing?.careers_url) {
-    const board = detectBoard(listing.careers_url);
-    if (board) {
+  const signal = AbortSignal.timeout(LIVE_FETCH_TIMEOUT_MS);
+  const result = await syncListingJobs(admin, owner, {
+    ownsBoard: true,
+    loadBoardJobs: async (board) => {
       try {
-        const liveJobs = await fetchJobs(board, { city: targetCity });
-        if (liveJobs && liveJobs.length > 0) {
-          // Return all live jobs without local filtering
-          const selectedJobs = liveJobs;
-
-          const maxJobs = listing.title.toLowerCase().includes("servicenow") ? 650 : 150;
-          const records = selectedJobs.slice(0, maxJobs).map((j) => {
-            let cleanApplyUrl = j.applyUrl;
-            if (board.provider === "smartrecruiters" && j.providerJobId) {
-              cleanApplyUrl = `https://careers.smartrecruiters.com/${board.token}/${j.providerJobId}`;
-            }
-            return {
-              tenant_id: listing.tenant_id,
-              listing_id: listing.id,
-              title: j.title,
-              department: j.department || "Engineering",
-              location_name: j.locationName || `${targetCity || listing.city || "India"}`,
-              workplace_type: j.workplaceType || "hybrid",
-              experience_level: "mid",
-              apply_url: cleanApplyUrl,
-              ats_job_id: `${board.provider}:${j.providerJobId}`,
-              posted_at: j.postedAt || new Date().toISOString(),
-              is_active: true,
-            };
-          });
-
-          try {
-            const adminClient = createSupabaseAdminClient();
-            await adminClient.from("company_jobs").insert(records);
-            await adminClient
-              .from("listings")
-              .update({
-                active_jobs_count: records.length,
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", listing.id);
-          } catch (writeErr) {
-            console.warn("Could not persist live synced jobs:", writeErr);
-          }
-
-          return NextResponse.json({
-            jobs: records,
-            allJobs: records,
-            targetCity,
-            localCount: records.length,
-            total: records.length,
-            source: "live_synced",
-          });
-        }
+        return await fetchJobs(board, { signal });
       } catch (err) {
-        console.warn("Live ATS fetch error:", err);
+        // A board that no longer exists has no roles; only transient errors should be retried.
+        if (err instanceof Error && /returned 404\b/.test(err.message)) return [];
+        throw err;
       }
+    },
+  });
+  if (!result.synced) console.warn(`Live job refresh failed for ${ownerId}:`, result.errorMessage);
+  return result.synced;
+}
+
+/**
+ * Stored open roles for a company listing. Roles are written by the job sync; when several listings of a company
+ * in one hub share an ATS board, the sync stores the roles once on the owning listing, so the other listings read
+ * them from there. When the owner has no stored roles yet, its board is fetched live (bounded to the request) and
+ * stored through the same sync path, throttled per instance by `liveRefresh`.
+ */
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const parsed = paramsSchema.safeParse(await params);
+  if (!parsed.success) return NextResponse.json({ error: "Invalid company id." }, { status: 400 });
+
+  const supabase = createSupabasePublicClient();
+  const { data: listing, error: listingError } = await supabase
+    .from("listings")
+    .select("id, domain_id, careers_url, created_at, company_type, latitude, longitude")
+    .eq("id", parsed.data.id)
+    .eq("status", "published")
+    .maybeSingle();
+  if (listingError) {
+    console.error("Company jobs listing error:", listingError);
+    return NextResponse.json({ error: "Could not load roles." }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  }
+  if (!listing) return NextResponse.json({ error: "Company not found." }, { status: 404 });
+
+  let ownerId = listing.id;
+  const board = detectBoard(listing.careers_url);
+  if (board && listing.domain_id) {
+    const { data: siblings, error } = await supabase
+      .from("listings")
+      .select("id, careers_url, created_at, company_type, latitude, longitude")
+      .eq("domain_id", listing.domain_id)
+      .eq("status", "published")
+      .ilike("careers_url", `%${escapeLike(board.token)}%`)
+      .limit(200);
+    if (!error && siblings) ownerId = findBoardOwner(board, siblings) ?? listing.id;
+  }
+
+  const readRoles = (client = supabase) =>
+    client
+      .from("company_jobs")
+      .select(JOB_COLUMNS)
+      .eq("listing_id", ownerId)
+      .eq("is_active", true)
+      .order("posted_at", { ascending: false })
+      .order("id")
+      .limit(MAX_JOBS);
+
+  let { data: jobs, error } = await readRoles();
+  if (error) {
+    console.error("Company jobs error:", error);
+    return NextResponse.json({ error: "Could not load roles." }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  }
+
+  // Unavailable means the board could not be read right now; the client shows that instead of "no roles".
+  let refresh: "unavailable" | null = null;
+  if ((jobs ?? []).length === 0 && board && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const outcome = await liveRefresh.run(ownerId, () => refreshFromBoard(ownerId));
+    if (outcome === "refreshed" || outcome === "fresh") {
+      // The cached empty read predates the live sync, so read the stored roles uncached.
+      ({ data: jobs, error } = await readRoles(createSupabasePublicClient({ revalidate: false })));
+      if (error) {
+        console.error("Company jobs error:", error);
+        return NextResponse.json({ error: "Could not load roles." }, { status: 500, headers: { "Cache-Control": "no-store" } });
+      }
+    } else if (outcome === "failed" || outcome === "retry-later") {
+      refresh = "unavailable";
     }
   }
 
-  return NextResponse.json({
-    jobs: [],
-    allJobs: [],
-    targetCity,
-    localCount: 0,
-    total: 0,
-  });
+  const roles = jobs ?? [];
+  return NextResponse.json(
+    { jobs: roles, allJobs: roles, total: roles.length, sharedFrom: ownerId === listing.id ? null : ownerId, refresh },
+    { headers: { "Cache-Control": refresh ? "no-store" : "public, s-maxage=300, stale-while-revalidate=600" } },
+  );
 }

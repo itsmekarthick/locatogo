@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Analytics } from "@vercel/analytics/react";
 import { DM_Sans, JetBrains_Mono, Outfit } from "next/font/google";
 import "./globals.css";
 
@@ -135,7 +134,6 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           <AiCopilot />
           <GlobalThemeToggle />
         </ToastProvider>
-        <Analytics />
       </body>
     </html>
   );

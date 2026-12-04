@@ -16,6 +16,14 @@
 - Update the relevant documentation when architecture or behavior changes.
 - Do not commit changes unless explicitly requested.
 
+## Hosting
+
+- Production runs on Google Cloud Run (GCP), not Vercel: a container built from `Dockerfile` (`output: "standalone"`), deployed by `.github/workflows/deploy-gcp.yml` on push to `master` (`us-central1`, scale to zero). See `DEPLOY_GCP.md`.
+- There is no CDN in front of the service: `s-maxage` and `stale-while-revalidate` only matter to shared caches, so browser `max-age` and server-side caches are what actually apply.
+- Each Cloud Run instance has its own memory and its own Next.js page cache; they start empty or from the build image and are lost when the instance stops. Never rely on in-process state being shared, durable or fresh across instances.
+- CPU is only guaranteed while a request is being handled; do not rely on work after the response (background revalidation, fire-and-forget promises).
+- Scheduled work runs from GitHub Actions or Cloud Scheduler, never `vercel.json` crons; Vercel-only settings such as `maxDuration` have no effect.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 # This is NOT the Next.js you know

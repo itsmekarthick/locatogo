@@ -59,18 +59,18 @@ export const NO_JOB_FILTERS: JobFilters = { levels: [], workModes: [], categorie
 export const hasJobFilters = (filters: JobFilters) =>
   filters.levels.length > 0 || filters.workModes.length > 0 || filters.categories.length > 0 || filters.freshers;
 
-/** What `tech_atlas_job_facets` returns, with counts of roles. */
+/** What `tech_atlas_hub_job_facets` returns: role counts per option, each counted with the other role groups applied. */
 export type JobFacets = {
   levels: Record<string, number>;
   workplaces: Record<string, number>;
   categories: Record<string, number>;
   freshers: number;
   roles: number;
-  /** Companies with at least one role that passes every filter, with how many roles that is. */
-  companies: [string, number][];
+  /** Companies with at least one role that passes every filter. */
+  companies: number;
 };
 
-export const EMPTY_FACETS: JobFacets = { levels: {}, workplaces: {}, categories: {}, freshers: 0, roles: 0, companies: [] };
+export const EMPTY_FACETS: JobFacets = { levels: {}, workplaces: {}, categories: {}, freshers: 0, roles: 0, companies: 0 };
 
 /** Keeps only known ids from a comma separated list, in the order given and without repeats. */
 export function parseIdList(value: string | null | undefined, allowed: readonly string[]): string[] {

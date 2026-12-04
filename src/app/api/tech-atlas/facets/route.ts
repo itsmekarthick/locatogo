@@ -1,44 +1,29 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import { hubCityTerms } from "@/lib/constants/tech-hubs";
-import { LEVEL_IDS, parseIdList, ROLE_CATEGORY_IDS, WORK_MODE_IDS, type JobFacets } from "@/lib/jobs/taxonomy";
-import { createSupabasePublicClient } from "@/lib/supabase/public";
+import { loadHubFacets, parseHubFilters } from "@/lib/atlas/hub-engine";
 
-const paramsSchema = z.object({
-  hub: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{0,40}$/).optional(),
-  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(),
-  level: z.string().max(200).optional(),
-  workplace: z.string().max(100).optional(),
-  category: z.string().max(400).optional(),
-  freshers: z.enum(["0", "1"]).optional(),
-});
-
-/** Counts of roles per filter option for a hub, plus the companies that match every active filter. */
+/**
+ * Role counts per filter option for a hub's filtered companies. Same as `/api/tech-atlas/hub?view=facets`;
+ * the older `workplace` and `category` parameter names are still accepted.
+ */
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const parsed = paramsSchema.safeParse(Object.fromEntries(searchParams));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid filters." }, { status: 400 });
-  const { hub, country, level, workplace, category, freshers } = parsed.data;
-
-  const supabase = createSupabasePublicClient();
-
-  const { data, error } = await supabase.rpc("tech_atlas_job_facets", {
-    p_city_terms: hub && hub !== "all" ? hubCityTerms(hub) : null,
-    p_country: country && country !== "ALL" ? country : null,
-    p_levels: parseIdList(level, LEVEL_IDS),
-    p_workplaces: parseIdList(workplace, WORK_MODE_IDS),
-    p_categories: parseIdList(category, ROLE_CATEGORY_IDS),
-    p_freshers: freshers === "1",
+  const params = Object.fromEntries(new URL(request.url).searchParams);
+  const filters = parseHubFilters({
+    ...params,
+    hub: params.hub || "bengaluru",
+    work: params.work ?? params.workplace,
+    role: params.role ?? params.category,
   });
+  if (!filters) return NextResponse.json({ error: "Invalid filters." }, { status: 400, headers: { "Cache-Control": "no-store" } });
 
-  if (error) {
+  try {
+    return NextResponse.json(await loadHubFacets(filters), {
+      headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
+    });
+  } catch (error) {
     console.error("Job facets error:", error);
-    return NextResponse.json({ error: "Could not load filter counts." }, { status: 500 });
+    return NextResponse.json(
+      { error: "Could not load filter counts." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
   }
-
-  const facets = data as JobFacets;
-  return NextResponse.json(
-    { ...facets, freshers: Number(facets.freshers ?? 0) },
-    { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } },
-  );
 }

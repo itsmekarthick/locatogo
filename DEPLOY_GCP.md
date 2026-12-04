@@ -48,7 +48,7 @@ gcloud run deploy locatogo `
 
 ---
 
-## 3. Configure the Background Cron Job (Replaces Vercel Cron)
+## 3. Configure the Background Cron Job
 
 Your app has a weekly job synchronization endpoint at `/api/cron/sync-company-jobs?all=true`.
 
@@ -61,8 +61,11 @@ gcloud scheduler jobs create http sync-company-jobs `
   --time-zone "UTC" `
   --uri "https://<YOUR-CLOUD-RUN-URL>/api/cron/sync-company-jobs?all=true" `
   --http-method GET `
+  --attempt-deadline 300s `
   --headers "Authorization=Bearer <YOUR_CRON_SECRET>"
 ```
+
+Request time limits come from Cloud Run (`--timeout`, 300 seconds in `deploy-gcp.yml`) and the scheduler's `--attempt-deadline` (180 seconds by default); route `maxDuration` exports have no effect on Cloud Run.
 
 ---
 

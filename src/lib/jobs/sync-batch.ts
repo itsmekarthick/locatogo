@@ -1,5 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { detectBoard, fetchCareerPageJobs, fetchJobs, type ExternalJob } from "./providers";
+import {
+  buildSyncPayload,
+  detectBoard,
+  findBoardOwner,
+  type Board,
+  type ExternalJob,
+} from "./boards";
+import { fetchCareerPageJobs, fetchJobs } from "./providers";
+
+export { boardKey, buildSyncPayload, compareBoardOwners, findBoardOwner, selectBoardOwners } from "./boards";
+export type { SyncJobPayload } from "./boards";
 
 export interface SyncableCompany {
   id: string;
@@ -9,27 +19,70 @@ export interface SyncableCompany {
   country_code?: string | null;
   careers_url: string | null;
   website: string | null;
+  domain_id?: string | null;
+  created_at?: string | null;
+  company_type?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface SyncListingJobsOptions {
   maxJobs?: number;
   includeCareerPage?: boolean;
-  updateLastSyncedAt?: boolean;
   defaultDepartment?: string;
+  /**
+   * Whether this listing stores the roles of its ATS board. When omitted it is resolved from the database:
+   * several listings of one company inside a domain must not each store the same roles.
+   */
+  ownsBoard?: boolean;
+  /** Shared board fetcher so a sweep downloads each ATS board once. */
+  loadBoardJobs?: (board: Board) => Promise<ExternalJob[]>;
 }
 
 export interface SyncListingJobsResult {
   synced: boolean;
   activeJobs: number;
   deactivatedJobs: number;
+  reportedJobs: number;
+  ownsBoard: boolean;
   errorMessage?: string;
 }
 
-const CHUNK_SIZE = 100;
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+async function resolveBoardOwnership(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, any, any>,
+  company: SyncableCompany,
+  board: Board,
+): Promise<boolean> {
+  let domainId = company.domain_id;
+  if (domainId === undefined) {
+    const { data, error } = await supabase.from("listings").select("domain_id").eq("id", company.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    domainId = data?.domain_id ?? null;
+  }
+  if (!domainId) return true;
+
+  const { data, error } = await supabase
+    .from("listings")
+    .select("id, careers_url, created_at, company_type, latitude, longitude")
+    .eq("domain_id", domainId)
+    .eq("status", "published")
+    .ilike("careers_url", `%${escapeLike(board.token)}%`)
+    .limit(200);
+  if (error) throw new Error(error.message);
+
+  const rows = data || [];
+  if (!rows.some((row) => row.id === company.id)) return true;
+  return findBoardOwner(board, rows) === company.id;
+}
 
 /**
- * Fetches live openings for a company listing and synchronizes them to `company_jobs`
- * using batched reads/writes so each company only issues a handful of Supabase requests.
+ * Fetches live openings for a listing and replaces its stored roles in one transaction (`sync_listing_jobs`),
+ * which also keeps `active_jobs_count` equal to the stored active roles.
  */
 export async function syncListingJobs(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -39,111 +92,47 @@ export async function syncListingJobs(
 ): Promise<SyncListingJobsResult> {
   const board = detectBoard(company.careers_url);
   const sourceUrl = company.careers_url || company.website;
-  if (!board && !(options.includeCareerPage && sourceUrl)) {
-    return { synced: false, activeJobs: 0, deactivatedJobs: 0 };
-  }
+  const failed = (errorMessage?: string, ownsBoard = true): SyncListingJobsResult => ({
+    synced: false,
+    activeJobs: 0,
+    deactivatedJobs: 0,
+    reportedJobs: 0,
+    ownsBoard,
+    errorMessage,
+  });
+  if (!board && !(options.includeCareerPage && sourceUrl)) return failed();
 
+  let ownsBoard = true;
   let rawJobs: ExternalJob[] = [];
   try {
-    rawJobs = board ? await fetchJobs(board) : await fetchCareerPageJobs(sourceUrl!);
-  } catch (err) {
-    return {
-      synced: false,
-      activeJobs: 0,
-      deactivatedJobs: 0,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    };
-  }
-
-  const provider = board?.provider || "career-page";
-  const maxJobs = options.maxJobs ?? 150;
-  const deduped = new Map<string, ExternalJob>();
-  for (const job of rawJobs) {
-    if (!job.title || !job.applyUrl) continue;
-    const applyUrl = job.applyUrl.trim();
-    if (!applyUrl || applyUrl === "#" || applyUrl === company.website) continue;
-    const atsJobId = `${provider}:${job.providerJobId}`;
-    if (!deduped.has(atsJobId)) {
-      deduped.set(atsJobId, job);
-      if (deduped.size >= maxJobs) break;
-    }
-  }
-
-  const { data: existingRows, error: selectErr } = await supabase
-    .from("company_jobs")
-    .select("id, ats_job_id, is_active")
-    .eq("listing_id", company.id);
-
-  if (selectErr) {
-    return { synced: false, activeJobs: 0, deactivatedJobs: 0, errorMessage: selectErr.message };
-  }
-
-  const existingByAtsId = new Map<string, string>();
-  const staleIds: string[] = [];
-  for (const row of existingRows || []) {
-    if (row.ats_job_id) existingByAtsId.set(row.ats_job_id, row.id);
-    if (row.is_active && (!row.ats_job_id || !deduped.has(row.ats_job_id))) {
-      staleIds.push(row.id);
-    }
-  }
-
-  const nowIso = new Date().toISOString();
-  const fallbackLocation =
-    company.city || company.country_code
-      ? `${company.city || "Remote"}, ${company.country_code || ""}`.trim()
-      : "Unspecified";
-
-  const toInsert: Record<string, unknown>[] = [];
-  const toUpdate: Record<string, unknown>[] = [];
-
-  for (const [atsJobId, job] of deduped.entries()) {
-    const baseRow: Record<string, unknown> = {
-      tenant_id: company.tenant_id,
-      listing_id: company.id,
-      title: job.title.trim(),
-      department: job.department || options.defaultDepartment || "Engineering",
-      location_name: job.locationName || fallbackLocation,
-      workplace_type: job.workplaceType || "hybrid",
-      experience_level: "mid",
-      apply_url: job.applyUrl.trim(),
-      ats_job_id: atsJobId,
-      posted_at: job.postedAt || nowIso,
-      is_active: true,
-    };
-    if (options.updateLastSyncedAt) {
-      baseRow.last_synced_at = nowIso;
-    }
-
-    const existingId = existingByAtsId.get(atsJobId);
-    if (existingId) {
-      toUpdate.push({ id: existingId, ...baseRow });
+    if (board) {
+      ownsBoard = options.ownsBoard ?? (await resolveBoardOwnership(supabase, company, board));
+      if (ownsBoard) rawJobs = await (options.loadBoardJobs ? options.loadBoardJobs(board) : fetchJobs(board));
     } else {
-      toInsert.push(baseRow);
+      rawJobs = await fetchCareerPageJobs(sourceUrl!);
     }
+  } catch (err) {
+    return failed(err instanceof Error ? err.message : String(err), ownsBoard);
   }
 
-  for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
-    const { error } = await supabase.from("company_jobs").insert(toInsert.slice(i, i + CHUNK_SIZE));
-    if (error) return { synced: false, activeJobs: 0, deactivatedJobs: 0, errorMessage: error.message };
-  }
+  const payload = ownsBoard
+    ? buildSyncPayload(company, board?.provider || "career-page", rawJobs, options)
+    : [];
+  const reportedJobs = ownsBoard ? rawJobs.length : 0;
 
-  for (let i = 0; i < toUpdate.length; i += CHUNK_SIZE) {
-    const { error } = await supabase.from("company_jobs").upsert(toUpdate.slice(i, i + CHUNK_SIZE), { onConflict: "id" });
-    if (error) return { synced: false, activeJobs: 0, deactivatedJobs: 0, errorMessage: error.message };
-  }
+  const { data, error } = await supabase.rpc("sync_listing_jobs", {
+    p_listing_id: company.id,
+    p_jobs: payload,
+    p_reported_total: reportedJobs,
+  });
+  if (error) return failed(error.message, ownsBoard);
 
-  for (let i = 0; i < staleIds.length; i += CHUNK_SIZE) {
-    const { error } = await supabase
-      .from("company_jobs")
-      .update({ is_active: false })
-      .in("id", staleIds.slice(i, i + CHUNK_SIZE));
-    if (error) return { synced: false, activeJobs: 0, deactivatedJobs: 0, errorMessage: error.message };
-  }
-
-  await supabase
-    .from("listings")
-    .update({ active_jobs_count: deduped.size, updated_at: nowIso })
-    .eq("id", company.id);
-
-  return { synced: true, activeJobs: deduped.size, deactivatedJobs: staleIds.length };
+  const result = (data || {}) as { active?: number; closed?: number };
+  return {
+    synced: true,
+    activeJobs: result.active ?? 0,
+    deactivatedJobs: result.closed ?? 0,
+    reportedJobs,
+    ownsBoard,
+  };
 }

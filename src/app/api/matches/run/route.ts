@@ -6,7 +6,6 @@ import type { MatchRunEvent } from "@/lib/matching/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
 
 const COOLDOWN_MS = 15000;
 

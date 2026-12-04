@@ -1,18 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { GlobalTechExplorer } from "@/components/global-tech-explorer";
-import {
-  GLOBAL_TECH_HUBS,
-  KNOWN_HUB_LOCALITIES,
-  matchesHub,
-  type TechHub,
-  type UnifiedJob,
-} from "@/lib/constants/tech-hubs";
-import { type CompanyDetail, type CompanyJob } from "@/components/company-detail-drawer";
-import { getPreloadedJobOverrides } from "@/lib/jobs/preloaded";
-import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
+import { ALL_COMPANIES, loadHubInitialData, loadHubView } from "@/lib/atlas/hub-engine";
+import type { HubCompany } from "@/lib/atlas/hub-model";
+import { GLOBAL_TECH_HUBS, KNOWN_HUB_LOCALITIES } from "@/lib/constants/tech-hubs";
 
 
 export const revalidate = 3600;
@@ -49,7 +41,7 @@ const LOCALITY_COORDS: Record<string, { lat: number; lng: number; zoom: number }
   "infopark": { lat: 10.0104, lng: 76.3608, zoom: 14 },
 };
 
-function matchLocality(c: any, localitySlug: string): boolean {
+function matchLocality(c: HubCompany, localitySlug: string): boolean {
   const q = localitySlug.toLowerCase().replace(/-/g, " ").trim();
   const text = `${c.title || ""} ${c.locality || ""} ${c.address_line_1 || ""} ${c.short_description || ""}`.toLowerCase();
   if (text.includes(q)) return true;
@@ -139,248 +131,24 @@ export default async function LocalityDirectoryPage({ params }: Props) {
       .join(" "),
   };
 
-  const supabase = createSupabasePublicClient();
-
-  // Fetch listings and jobs with deterministic pagination
-  const [
-    { count: totalTechCount, error: totalTechCountError },
-    jobsPage1,
-    jobsPage2,
-    jobsPage3,
-    jobsPage4,
-    listingsPage1,
-    listingsPage2,
-    listingsPage3,
-  ] = await Promise.all([
-    supabase
-      .from("listings")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "published")
-      .not("company_type", "is", null),
-    supabase
-      .from("company_jobs")
-      .select("id, listing_id, title, department, location_name, workplace_type, experience_level, salary_range, apply_url, posted_at, is_active")
-      .eq("is_active", true)
-      .order("posted_at", { ascending: false })
-      .order("id", { ascending: true })
-      .range(0, 999),
-    supabase
-      .from("company_jobs")
-      .select("id, listing_id, title, department, location_name, workplace_type, experience_level, salary_range, apply_url, posted_at, is_active")
-      .eq("is_active", true)
-      .order("posted_at", { ascending: false })
-      .order("id", { ascending: true })
-      .range(1000, 1999),
-    supabase
-      .from("company_jobs")
-      .select("id, listing_id, title, department, location_name, workplace_type, experience_level, salary_range, apply_url, posted_at, is_active")
-      .eq("is_active", true)
-      .order("posted_at", { ascending: false })
-      .order("id", { ascending: true })
-      .range(2000, 2999),
-    supabase
-      .from("company_jobs")
-      .select("id, listing_id, title, department, location_name, workplace_type, experience_level, salary_range, apply_url, posted_at, is_active")
-      .eq("is_active", true)
-      .order("posted_at", { ascending: false })
-      .order("id", { ascending: true })
-      .range(3000, 3999),
-    supabase
-      .from("listings")
-      .select(`
-        id,
-        title,
-        slug,
-        short_description,
-        address_line_1,
-        locality,
-        city,
-        latitude,
-        longitude,
-        website,
-        careers_url,
-        company_type,
-        funding_stage,
-        employee_range,
-        tech_stack,
-        founded_year,
-        active_jobs_count
-      `)
-      .eq("status", "published")
-      .not("company_type", "is", null)
-      .not("latitude", "is", null)
-      .not("longitude", "is", null)
-      .order("active_jobs_count", { ascending: false })
-      .order("id", { ascending: true })
-      .range(0, 999),
-    supabase
-      .from("listings")
-      .select(`
-        id,
-        title,
-        slug,
-        short_description,
-        address_line_1,
-        locality,
-        city,
-        latitude,
-        longitude,
-        website,
-        careers_url,
-        company_type,
-        funding_stage,
-        employee_range,
-        tech_stack,
-        founded_year,
-        active_jobs_count
-      `)
-      .eq("status", "published")
-      .not("company_type", "is", null)
-      .not("latitude", "is", null)
-      .not("longitude", "is", null)
-      .order("active_jobs_count", { ascending: false })
-      .order("id", { ascending: true })
-      .range(1000, 1999),
-    supabase
-      .from("listings")
-      .select(`
-        id,
-        title,
-        slug,
-        short_description,
-        address_line_1,
-        locality,
-        city,
-        latitude,
-        longitude,
-        website,
-        careers_url,
-        company_type,
-        funding_stage,
-        employee_range,
-        tech_stack,
-        founded_year,
-        active_jobs_count
-      `)
-      .eq("status", "published")
-      .not("company_type", "is", null)
-      .not("latitude", "is", null)
-      .not("longitude", "is", null)
-      .order("active_jobs_count", { ascending: false })
-      .order("id", { ascending: true })
-      .range(2000, 2999),
+  // The explorer opens on the hub; the crawlable list below names every hub company matching this locality.
+  const [initialData, hubCompanies] = await Promise.all([
+    loadHubInitialData(hub),
+    loadHubView(ALL_COMPANIES(hub.id))
+      .then(({ view }) => view.sorted("jobs"))
+      .catch((error) => {
+        console.error(`Tech Atlas companies for ${hub.id} failed:`, error);
+        return [];
+      }),
   ]);
-
-  if (totalTechCountError) console.error("[tech-atlas] Could not count public companies.", totalTechCountError);
-
-  const rawJobs = [
-    ...(jobsPage1.data || []),
-    ...(jobsPage2.data || []),
-    ...(jobsPage3.data || []),
-    ...(jobsPage4.data || []),
-  ];
-
-  const rawListings = [
-    ...(listingsPage1.data || []),
-    ...(listingsPage2.data || []),
-    ...(listingsPage3.data || []),
-  ];
-
-  const jobsByListing = new Map<string, CompanyJob[]>();
-  (rawJobs || []).forEach((job: any) => {
-    if (job.listing_id) {
-      const existing = jobsByListing.get(job.listing_id) || [];
-      existing.push(job);
-      jobsByListing.set(job.listing_id, existing);
-    }
-  });
-
-  const initialCompanies: CompanyDetail[] = (rawListings || []).map((l: any) => {
-    const compJobs = jobsByListing.get(l.id) || [];
-    const localJobs = l.city
-      ? compJobs.filter((j) => jobMatchesLocation(j.location_name, l.city))
-      : compJobs;
-    const accurateJobCount =
-      compJobs.length > 0
-        ? localJobs.length
-        : (l.active_jobs_count || 0);
-
-    return {
-      id: l.id,
-      title: l.title,
-      slug: l.slug,
-      short_description: l.short_description,
-      address_line_1: l.address_line_1,
-      locality: l.locality,
-      city: l.city,
-      latitude: l.latitude,
-      longitude: l.longitude,
-      website: l.website,
-      careers_url: l.careers_url,
-      company_type: l.company_type || "product_saas",
-      funding_stage: l.funding_stage || "Product",
-      employee_range: l.employee_range,
-      tech_stack: l.tech_stack || [],
-      founded_year: l.founded_year,
-      active_jobs_count: accurateJobCount,
-    };
-  });
-
-  const companyInfoMap = new Map<string, any>();
-  (rawListings || []).forEach((l: any) => {
-    companyInfoMap.set(l.id, l);
-  });
-
-  const initialJobs: UnifiedJob[] = (rawJobs || []).map((j: any) => {
-    const comp = companyInfoMap.get(j.listing_id);
-    return {
-      id: j.id,
-      title: j.title,
-      department: j.department || "Engineering",
-      location_name: j.location_name || "Remote",
-      workplace_type: (j.workplace_type || "hybrid") as "on_site" | "hybrid" | "remote",
-      experience_level: j.experience_level || "mid",
-      preloaded_fields: getPreloadedJobOverrides(j),
-      salary_range: j.salary_range,
-      apply_url: j.apply_url,
-      company_careers_url: comp?.careers_url || comp?.website || null,
-      posted_at: j.posted_at,
-      listing_id: j.listing_id,
-      company_title: comp?.title || "Technology Company",
-      company_slug: comp?.slug || "",
-      company_type: comp?.company_type || "product_saas",
-      funding_stage: comp?.funding_stage || "Product",
-      locality: comp?.locality || hub.name,
-      city: comp?.city || hub.name,
-    };
-  });
-
-  // Filter companies matching this specific locality
-  const hubCompanies = initialCompanies.filter((c) => matchesHub(c, hub));
   const localityCompanies = hubCompanies.filter((c) => matchLocality(c, locSlug));
   // If few direct locality matches, fall back to top hub companies so page is never empty
-  const displayCompanies = localityCompanies.length > 0 ? localityCompanies : hubCompanies.slice(0, 20);
-
-  // Coordinate override for this locality
-  const customCoords = LOCALITY_COORDS[locSlug];
-  const focusedHub: TechHub = customCoords
-    ? {
-        ...hub,
-        lat: customCoords.lat,
-        lng: customCoords.lng,
-        zoom: customCoords.zoom,
-      }
-    : hub;
+  const displayCompanies = localityCompanies.length > 0 ? localityCompanies.slice(0, 100) : hubCompanies.slice(0, 20);
 
   return (
     <>
       {/* 1. Fast Interactive Client Atlas Application Pre-Centered on this Locality */}
-      <GlobalTechExplorer
-        initialCompanies={initialCompanies}
-        initialJobs={initialJobs}
-        totalDatabaseCompanies={totalTechCount}
-        currentHub={focusedHub.id}
-      />
+      <GlobalTechExplorer initialData={initialData} currentHub={hub.id} />
 
       {/* 2. Semantic Crawlable SSR Architecture for Search Engines & Robots */}
       <section className="sr-only" aria-label={`${locInfo.name} Tech Directory`}>

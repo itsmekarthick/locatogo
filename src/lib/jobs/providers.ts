@@ -1,45 +1,8 @@
-export type JobProvider = "greenhouse" | "lever" | "ashby" | "smartrecruiters";
+import { detectBoard, type Board, type ExternalJob } from "./boards";
 
-export type ExternalJob = {
-  providerJobId: string;
-  title: string;
-  department: string | null;
-  locationName: string;
-  workplaceType: "on_site" | "hybrid" | "remote";
-  applyUrl: string;
-  postedAt: string | null;
-};
-
-type Board = { provider: JobProvider; token: string };
+export { detectBoard, type Board, type ExternalJob, type JobProvider } from "./boards";
 
 const CAREER_PATHS = ["/careers", "/jobs", "/work-with-us", "/join-us", "/career"];
-
-function tokenFromPath(url: URL): string | null {
-  return url.pathname.split("/").filter(Boolean)[0] || null;
-}
-
-export function detectBoard(value: string | null | undefined): Board | null {
-  if (!value) return null;
-  let url: URL;
-  try {
-    url = new URL(value.startsWith("http") ? value : `https://${value}`);
-  } catch {
-    return null;
-  }
-
-  const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  const token = tokenFromPath(url);
-  if (!token) return null;
-  if ((host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") && token !== "embed") {
-    return { provider: "greenhouse", token };
-  }
-  if (host === "jobs.lever.co") return { provider: "lever", token };
-  if (host === "jobs.ashbyhq.com") return { provider: "ashby", token };
-  if (host === "careers.smartrecruiters.com" || host === "jobs.smartrecruiters.com") {
-    return { provider: "smartrecruiters", token };
-  }
-  return null;
-}
 
 function workplaceType(text: string): ExternalJob["workplaceType"] {
   const value = text.toLowerCase();
@@ -120,10 +83,11 @@ export function parseJobPostingJsonLd(html: string, pageUrl: string): ExternalJo
   return jobs;
 }
 
-async function getJson(url: string): Promise<any> {
+async function getJson(url: string, signal?: AbortSignal): Promise<any> {
+  const timeout = AbortSignal.timeout(20_000);
   const response = await fetch(url, {
     headers: { Accept: "application/json", "User-Agent": "LocaToGo-Tech-Atlas/1.0" },
-    signal: AbortSignal.timeout(20_000),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     next: { revalidate: 0 },
   });
   if (!response.ok) throw new Error(`Provider returned ${response.status}`);
@@ -194,8 +158,8 @@ export async function fetchCareerPageJobs(value: string | null | undefined): Pro
   return jobs;
 }
 
-async function fetchGreenhouse(token: string): Promise<ExternalJob[]> {
-  const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs?content=true`);
+async function fetchGreenhouse(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs?content=true`, signal);
   return (data.jobs || []).map((job: any) => ({
     providerJobId: String(job.id),
     title: job.title,
@@ -207,10 +171,10 @@ async function fetchGreenhouse(token: string): Promise<ExternalJob[]> {
   }));
 }
 
-async function fetchLever(token: string): Promise<ExternalJob[]> {
+async function fetchLever(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
   const jobs: ExternalJob[] = [];
   for (let skip = 0; ; skip += 100) {
-    const data = await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json&skip=${skip}`);
+    const data = await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json&skip=${skip}`, signal);
     if (!Array.isArray(data) || data.length === 0) break;
     jobs.push(...data.map((job: any) => ({
       providerJobId: String(job.id),
@@ -226,8 +190,8 @@ async function fetchLever(token: string): Promise<ExternalJob[]> {
   return jobs;
 }
 
-async function fetchAshby(token: string): Promise<ExternalJob[]> {
-  const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`);
+async function fetchAshby(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`, signal);
   return (data.jobs || []).map((job: any) => ({
     providerJobId: String(job.jobUrl || job.applyUrl || job.title),
     title: job.title,
@@ -244,6 +208,8 @@ import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
 export type FetchJobsOptions = {
   city?: string;
   country?: string;
+  /** Aborts every provider request, e.g. to bound a fetch to the lifetime of an HTTP request. */
+  signal?: AbortSignal;
 };
 
 async function fetchSmartRecruiters(token: string, options?: FetchJobsOptions): Promise<ExternalJob[]> {
@@ -262,7 +228,8 @@ async function fetchSmartRecruiters(token: string, options?: FetchJobsOptions): 
     for (const cq of Array.from(new Set(cityQueries))) {
       try {
         const data = await getJson(
-          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?city=${encodeURIComponent(cq)}&limit=100`
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?city=${encodeURIComponent(cq)}&limit=100`,
+          options?.signal,
         );
         const page = data.content || [];
         for (const job of page) {
@@ -295,7 +262,8 @@ async function fetchSmartRecruiters(token: string, options?: FetchJobsOptions): 
   for (let offset = 0; offset < 300; offset += 100) {
     const countryParam = options?.country ? `&country=${encodeURIComponent(options.country)}` : "";
     const data = await getJson(
-      `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100&offset=${offset}${countryParam}`
+      `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100&offset=${offset}${countryParam}`,
+      options?.signal,
     );
     const page = data.content || [];
     jobs.push(
@@ -330,13 +298,13 @@ export async function fetchJobs(board: Board, options?: FetchJobsOptions): Promi
   let list: ExternalJob[] = [];
   switch (board.provider) {
     case "greenhouse":
-      list = await fetchGreenhouse(board.token);
+      list = await fetchGreenhouse(board.token, options?.signal);
       break;
     case "lever":
-      list = await fetchLever(board.token);
+      list = await fetchLever(board.token, options?.signal);
       break;
     case "ashby":
-      list = await fetchAshby(board.token);
+      list = await fetchAshby(board.token, options?.signal);
       break;
     case "smartrecruiters":
       list = await fetchSmartRecruiters(board.token, options);

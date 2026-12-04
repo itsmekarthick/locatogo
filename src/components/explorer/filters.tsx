@@ -123,6 +123,8 @@ type FiltersSheetProps = {
   appliedCount: number;
   facets: JobFacets;
   facetsLoading: boolean;
+  facetsFailed: boolean;
+  onRetryFacets: () => void;
 };
 
 function Group({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
@@ -140,13 +142,14 @@ function Group({ title, hint, children }: { title: string; hint?: ReactNode; chi
 const VISIBLE_CATEGORIES = 10;
 
 /** Full filter set. A bottom sheet on phones, a side sheet from tablets up. */
-export function FiltersSheet({ open, onOpenChange, filters, actions, sort, onSortChange, resultCount, appliedCount, facets, facetsLoading }: FiltersSheetProps) {
+export function FiltersSheet({ open, onOpenChange, filters, actions, sort, onSortChange, resultCount, appliedCount, facets, facetsLoading, facetsFailed, onRetryFacets }: FiltersSheetProps) {
   const { job } = filters;
   const [showAllCategories, setShowAllCategories] = useState(false);
+  const countsAvailable = !facetsLoading && !facetsFailed;
 
   // Role types with roles first, the busiest at the top; anything already chosen stays visible.
   const categories = ROLE_CATEGORIES.map((item) => ({ ...item, count: facets.categories[item.id] ?? 0 }))
-    .filter((item) => item.count > 0 || job.categories.includes(item.id))
+    .filter((item) => !countsAvailable || item.count > 0 || job.categories.includes(item.id))
     .sort((a, b) => b.count - a.count);
   const shownCategories = showAllCategories ? categories : categories.filter((item, index) => index < VISIBLE_CATEGORIES || job.categories.includes(item.id));
 
@@ -155,28 +158,37 @@ export function FiltersSheet({ open, onOpenChange, filters, actions, sort, onSor
       open={open}
       onOpenChange={onOpenChange}
       title="Filters"
-      description={hasJobFilters(job) ? `${facets.roles.toLocaleString("en-US")} matching roles at these companies.` : "Narrow the companies on the map and in the list."}
+      description={countsAvailable && hasJobFilters(job) ? `${facets.roles.toLocaleString("en-US")} matching roles at these companies.` : "Narrow the companies on the map and in the list."}
       footer={
         <>
           <Button variant="secondary" disabled={appliedCount === 0} onClick={() => clearAllFilters(actions)}>
             Clear all
           </Button>
-          <Button onClick={() => onOpenChange(false)} aria-busy={facetsLoading || undefined}>
+          <Button onClick={() => onOpenChange(false)} disabled={hasJobFilters(job) && !countsAvailable} aria-busy={facetsLoading || undefined}>
             Show <RollingNumber value={resultCount} className="mx-1" /> companies
           </Button>
         </>
       }
     >
       <div className="space-y-6">
+        {facetsFailed ? (
+          <div role="alert" className="space-y-2 rounded-xl bg-warning-soft p-4 text-sm text-warning">
+            <p>Job filters could not be loaded. Counts are unavailable, not zero.</p>
+            <Button variant="secondary" size="sm" onClick={onRetryFacets}>Retry job filters</Button>
+          </div>
+        ) : facetsLoading ? (
+          <p role="status" className="text-sm text-fg-muted">Loading job filter counts...</p>
+        ) : null}
+
         <Select label="Sort by" value={sort} onChange={(event) => onSortChange(event.target.value as SortKey)}>
           <option value="jobs">Most open roles</option>
           <option value="stage">Top funding stage</option>
           <option value="name">Name (A to Z)</option>
         </Select>
 
-        <fieldset className="space-y-3">
+        <fieldset className="space-y-3" disabled={!countsAvailable}>
           <legend className="text-sm font-medium text-fg">Roles</legend>
-          <FreshersSwitch freshers={job.freshers} count={facets.freshers} onChange={(next) => actions.setJob({ ...job, freshers: next })} />
+          <FreshersSwitch freshers={job.freshers} count={countsAvailable ? facets.freshers : undefined} onChange={(next) => actions.setJob({ ...job, freshers: next })} />
         </fieldset>
 
         <Group title="Level">
@@ -184,7 +196,7 @@ export function FiltersSheet({ open, onOpenChange, filters, actions, sort, onSor
             const count = facets.levels[item.id] ?? 0;
             const selected = job.levels.includes(item.id);
             return (
-              <Chip key={item.id} selected={selected} count={count} disabled={count === 0 && !selected} onClick={() => actions.setJob({ ...job, levels: toggle(job.levels, item.id) })}>
+              <Chip key={item.id} selected={selected} count={countsAvailable ? count : undefined} disabled={!selected && (!countsAvailable || count === 0)} onClick={() => actions.setJob({ ...job, levels: toggle(job.levels, item.id) })}>
                 {item.label}
               </Chip>
             );
@@ -196,7 +208,7 @@ export function FiltersSheet({ open, onOpenChange, filters, actions, sort, onSor
             const count = facets.workplaces[item.id] ?? 0;
             const selected = job.workModes.includes(item.id);
             return (
-              <Chip key={item.id} selected={selected} count={count} disabled={count === 0 && !selected} onClick={() => actions.setJob({ ...job, workModes: toggle(job.workModes, item.id) })}>
+              <Chip key={item.id} selected={selected} count={countsAvailable ? count : undefined} disabled={!selected && (!countsAvailable || count === 0)} onClick={() => actions.setJob({ ...job, workModes: toggle(job.workModes, item.id) })}>
                 {item.label}
               </Chip>
             );
@@ -205,7 +217,7 @@ export function FiltersSheet({ open, onOpenChange, filters, actions, sort, onSor
 
         <Group title="Role type" hint={categories.length > VISIBLE_CATEGORIES ? `${categories.length} types` : undefined}>
           {shownCategories.map((item) => (
-            <Chip key={item.id} selected={job.categories.includes(item.id)} count={item.count} onClick={() => actions.setJob({ ...job, categories: toggle(job.categories, item.id) })}>
+            <Chip key={item.id} selected={job.categories.includes(item.id)} count={countsAvailable ? item.count : undefined} disabled={!countsAvailable && !job.categories.includes(item.id)} onClick={() => actions.setJob({ ...job, categories: toggle(job.categories, item.id) })}>
               {item.label}
             </Chip>
           ))}

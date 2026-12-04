@@ -1,50 +1,45 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { EMPTY_FACETS, hasJobFilters, type JobFacets, type JobFilters } from "@/lib/jobs/taxonomy";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { hubUrl, type HubFilters } from "@/lib/atlas/hub-params";
+import { EMPTY_FACETS, hasJobFilters, type JobFacets } from "@/lib/jobs/taxonomy";
 
 const cache = new Map<string, JobFacets>();
 const CACHE_LIMIT = 60;
 
-type Scope = { hubId: string; country: string };
-
-function buildQuery(scope: Scope, filters: JobFilters) {
-  const params = new URLSearchParams();
-  if (scope.hubId && scope.hubId !== "all") params.set("hub", scope.hubId);
-  if (scope.country && scope.country !== "ALL") params.set("country", scope.country);
-  if (filters.levels.length) params.set("level", filters.levels.join(","));
-  if (filters.workModes.length) params.set("workplace", filters.workModes.join(","));
-  if (filters.categories.length) params.set("category", filters.categories.join(","));
-  if (filters.freshers) params.set("freshers", "1");
-  return params.toString();
-}
-
 /**
- * Role counts per filter option and the companies that match, fetched from the server for the current hub.
- * The previous answer stays on screen while the next one loads, so counts never blank out as chips are toggled.
+ * Role counts per filter option for the hub's filtered companies, answered by the server. The previous answer stays on
+ * screen while loading; `ready` tells whether the counts shown answer the current filters.
  */
-export function useJobFacets(scope: Scope, filters: JobFilters) {
-  const { hubId, country } = scope;
-  const query = useMemo(() => buildQuery({ hubId, country }, filters), [hubId, country, filters]);
-  const [fetched, setFetched] = useState<{ query: string; facets: JobFacets }>({ query: "", facets: EMPTY_FACETS });
-  const [failedQuery, setFailedQuery] = useState<string | null>(null);
+export function useJobFacets(filters: HubFilters) {
+  // Hiring does not change role counts: only hiring companies have roles.
+  const url = useMemo(() => hubUrl("facets", { ...filters, hiring: false }), [filters]);
+  const [fetched, setFetched] = useState<{ url: string | null; facets: JobFacets }>({ url: null, facets: EMPTY_FACETS });
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => {
+    setFailedUrl(null);
+    setAttempt((value) => value + 1);
+  }, []);
 
-  const cached = cache.get(query);
+  const cached = cache.get(url);
 
   useEffect(() => {
-    if (cache.has(query)) return;
+    if (cache.has(url)) return;
 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/tech-atlas/facets${query ? `?${query}` : ""}`, { signal: controller.signal });
-        if (!response.ok) throw new Error("facets");
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Filter counts request failed (${response.status}).`);
         const facets = (await response.json()) as JobFacets;
         if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
-        cache.set(query, facets);
-        setFetched({ query, facets });
+        cache.set(url, facets);
+        setFetched({ url, facets });
       } catch (error) {
-        if ((error as Error).name !== "AbortError") setFailedQuery(query);
+        if (controller.signal.aborted) return;
+        console.error("Could not load job filter counts:", error);
+        setFailedUrl(url);
       }
     }, 120);
 
@@ -52,20 +47,18 @@ export function useJobFacets(scope: Scope, filters: JobFilters) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [url, attempt]);
 
   const facets = cached ?? fetched.facets;
-  const ready = Boolean(cached) || fetched.query === query;
-  const failed = failedQuery === query && !ready;
-  const companyCounts = useMemo(() => new Map(facets.companies), [facets.companies]);
+  const ready = Boolean(cached) || fetched.url === url;
+  const failed = failedUrl === url && !ready;
 
   return {
     facets,
-    /** Roles per company for the filters that were applied when these facets were fetched. */
-    companyCounts,
     loading: !ready && !failed,
     failed,
-    active: hasJobFilters(filters),
+    retry,
+    active: hasJobFilters({ levels: filters.levels, workModes: filters.workModes, categories: filters.categories, freshers: filters.freshers }),
     /** True when the facets on screen answer the current filters. */
     ready,
   };

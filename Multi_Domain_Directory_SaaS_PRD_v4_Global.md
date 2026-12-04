@@ -9,7 +9,7 @@
 **Authentication:** Supabase Auth  
 **Storage:** Supabase Storage  
 **Payments:** Stripe and/or Razorpay  
-**Deployment:** Vercel  
+**Deployment:** Google Cloud Run (GCP)  
 **Primary Development Model:** AI-agent-assisted development using Claude Code, Cursor, or similar tools
 
 ---

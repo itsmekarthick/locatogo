@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { syncListingJobs } from "@/lib/jobs/sync-batch";
+import { syncListingJobs, type SyncableCompany } from "@/lib/jobs/sync-batch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// Allow up to 5 minutes for the full-sweep ?all=true mode
-export const maxDuration = 300;
 
 const NON_EMPLOYER_SIGNAL = /\b(?:academy|authorized reseller|computer store|computer repair|co[- ]?working|coaching|dealer|distributor|electronics store|mobile shop|repair center|service center|showroom|training center|workspace)\b/i;
 const DIRECTORY_HOST = /(?:linkedin\.com|facebook\.com|instagram\.com|justdial\.com|indiamart\.com|magicpin\.in|nearbuy\.com|sulekha\.com|singleinterface\.com|yelp\.com)/i;
@@ -17,7 +15,7 @@ function isLikelyEmployer(title: string, website: string | null | undefined): bo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function syncCompany(
   supabase: SupabaseClient<any, any, any>,
-  company: { id: string; tenant_id: string; title: string; careers_url: string | null; website: string | null }
+  company: SyncableCompany
 ): Promise<{ synced: boolean; jobs: number; skipped: boolean }> {
   const sourceUrl = company.careers_url || company.website;
   if (!isLikelyEmployer(company.title, company.website) || !sourceUrl) {
@@ -75,7 +73,7 @@ export async function GET(request: Request) {
     for (;;) {
       let query = supabase
         .from("listings")
-        .select("id, tenant_id, title, careers_url, website")
+        .select("id, tenant_id, title, careers_url, website, domain_id, created_at, company_type, latitude, longitude")
         .eq("status", "published")
         .not("company_type", "is", null)
         .or("careers_url.not.is.null,website.not.is.null");
@@ -109,7 +107,7 @@ export async function GET(request: Request) {
     // Single batch mode
     let companiesQuery = supabase
       .from("listings")
-      .select("id, tenant_id, title, careers_url, website")
+      .select("id, tenant_id, title, careers_url, website, domain_id, created_at, company_type, latitude, longitude")
       .eq("status", "published")
       .not("company_type", "is", null)
       .or("careers_url.not.is.null,website.not.is.null");

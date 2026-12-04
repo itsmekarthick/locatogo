@@ -1,8 +1,0 @@
-{
-  "crons": [
-    {
-      "path": "/api/cron/sync-company-jobs?all=true",
-      "schedule": "0 2 * * 1"
-    }
-  ]
-}

@@ -14,7 +14,7 @@ Phase 9 is in progress: public submissions, moderation, claims, CSV imports, adv
 - Leaflet with provider abstractions for maps and geocoding
 - Zod validation
 - Stripe/Razorpay-compatible payment abstraction
-- Vercel-compatible deployment
+- Google Cloud Run deployment (Docker, standalone Next.js; see [DEPLOY_GCP.md](DEPLOY_GCP.md))
 
 ## Development
 

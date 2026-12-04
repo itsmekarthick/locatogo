@@ -67,13 +67,11 @@ const WORKPLACE_BADGE = {
 export function CompanyDetailDrawer({
   company,
   onClose,
-  onJobsLoaded,
   saved,
   onToggleSave,
 }: {
   company: CompanyDetail | null;
   onClose: () => void;
-  onJobsLoaded?: (companyId: string, count: number, jobs: CompanyJob[]) => void;
   saved?: boolean;
   onToggleSave?: () => void;
 }) {
@@ -84,6 +82,7 @@ export function CompanyDetailDrawer({
   const [dynamicJobs, setDynamicJobs] = useState<CompanyJob[] | null>(null);
   const [allAvailableJobs, setAllAvailableJobs] = useState<CompanyJob[] | null>(null);
   const [isLoadingJobs, setIsLoadingJobs] = useState<boolean>(false);
+  const [rolesUnavailable, setRolesUnavailable] = useState(false);
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -112,6 +111,7 @@ export function CompanyDetailDrawer({
     setRoleSearch("");
     setReviews(null);
     setCompact(false);
+    setRolesUnavailable(false);
     setTab((company.active_jobs_count ?? 0) > 0 ? "jobs" : "overview");
 
     // If preloaded with jobs, initialize immediately
@@ -135,21 +135,16 @@ export function CompanyDetailDrawer({
     async function loadJobs() {
       setIsLoadingJobs(true);
       try {
-        const res = await fetch(`/api/companies/${companyId}/jobs?city=${encodeURIComponent(companyCity)}`);
+        const res = await fetch(`/api/companies/${companyId}/jobs`);
         if (res.ok) {
           const data = await res.json();
           if (!isCancelled) {
+            setRolesUnavailable(data.refresh === "unavailable");
             if (data.allJobs && Array.isArray(data.allJobs)) {
               setAllAvailableJobs(data.allJobs);
             }
             if (data.jobs && Array.isArray(data.jobs)) {
               setDynamicJobs(data.jobs);
-              const accurateCount = (data.jobs.length > 0)
-                ? (data.total ?? data.allJobs?.length ?? data.jobs.length)
-                : 0;
-              if (accurateCount > 0) {
-                onJobsLoaded?.(companyId, accurateCount, data.jobs);
-              }
               const hasMatchingLocal = data.jobs.some((j: any) =>
                 jobMatchesLocation(j.location_name, companyCity)
               );
@@ -521,11 +516,19 @@ export function CompanyDetailDrawer({
           ) : (
             <EmptyState
               icon={<BriefcaseIcon />}
-              title={roleSearch.trim() || deptFilter !== "all" ? "No roles match" : "No roles indexed yet"}
+              title={
+                roleSearch.trim() || deptFilter !== "all"
+                  ? "No roles match"
+                  : rolesUnavailable
+                    ? "Roles are being refreshed"
+                    : "No roles indexed yet"
+              }
               description={
                 roleSearch.trim() || deptFilter !== "all"
                   ? "Try a different search or department."
-                  : "This company has no individual listings right now."
+                  : rolesUnavailable
+                    ? "We couldn't reach this company's careers site just now. Try again shortly."
+                    : "This company has no individual listings right now."
               }
               action={
                 shown.careers_url ? (

@@ -1,22 +1,12 @@
 "use client";
 
-import {
-  useState,
-  useMemo,
-  useEffect,
-  useLayoutEffect,
-  useCallback,
-  useDeferredValue,
-  useRef,
-} from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import "@/components/explorer/explorer.css";
 import { CompanyDetailDrawer, type CompanyDetail } from "@/components/company-detail-drawer";
 import type { PlaceListing } from "@/components/modern-directory-explorer";
 import { MapErrorBoundary } from "@/components/map-error-boundary";
 import { TechAtlasSearch } from "@/components/tech-atlas-search";
-import { jobMatchesLocation } from "@/lib/jobs/location-matcher";
-import { indexJobsByListing, restorePreloadedJob } from "@/lib/jobs/preloaded";
 import { MapCanvasSkeleton } from "@/components/tech-atlas-skeleton";
 import { Badge, Button, Chip, EmptyState } from "@/components/ui";
 import { BuildingIcon, PanelLeftIcon, SlidersIcon, XIcon } from "@/components/ui/icons";
@@ -40,6 +30,19 @@ import { useFavorites } from "@/components/explorer/use-favorites";
 import { useLayoutMode } from "@/components/explorer/use-layout-mode";
 import { GridView, JobsView } from "@/components/explorer/views";
 import { useJobFacets } from "@/components/explorer/use-job-facets";
+import { createHubClusterSource, fetchHub, forgetHubAnswers, hubSeed, useHubList, useHubResource, useSeedCheck } from "@/components/explorer/use-hub-data";
+import type { HubJob } from "@/lib/atlas/hub-engine";
+import type { HubCompany } from "@/lib/atlas/hub-model";
+import {
+  HUB_LIST_PAGE_SIZE,
+  hubUrl,
+  normalizeHubFilters,
+  SUMMARY_URL,
+  type AtlasSummary,
+  type HubInitialData,
+  type HubPageResponse,
+  type HubStatsResponse,
+} from "@/lib/atlas/hub-params";
 import { LEVEL_IDS, NO_JOB_FILTERS, parseIdList, ROLE_CATEGORY_IDS, WORK_MODE_IDS, type JobFilters } from "@/lib/jobs/taxonomy";
 
 // Dynamically load interactive Leaflet map canvas without SSR
@@ -64,55 +67,89 @@ export {
 
 import {
   type TechHub,
-  type UnifiedJob,
   GLOBAL_COUNTRIES,
   GLOBAL_TECH_HUBS,
   TECH_SECTORS,
-  matchesHub,
 } from "@/lib/constants/tech-hubs";
 import { HUB_CORRIDORS, type TechCorridor } from "@/lib/constants/tech-corridors";
 
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+const GRID_PAGE_SIZE = 24;
+const JOB_PAGE_SIZE = 12;
+const QUERY_DEBOUNCE_MS = 250;
+
+type MapPoint = PlaceListing & { latitude: number; longitude: number };
+
+type CompanySearchRow = Omit<CompanyDetail, "address_line_1" | "jobs"> & { address_line_1?: string | null };
+
+function toCompanyDetail(row: CompanySearchRow): CompanyDetail {
+  return {
+    ...row,
+    address_line_1: row.address_line_1 ?? "",
+    company_type: row.company_type || "product_saas",
+    funding_stage: row.funding_stage || "Product",
+    tech_stack: row.tech_stack ?? [],
+    active_jobs_count: row.active_jobs_count ?? 0,
+    jobs: [],
+  };
 }
 
+/** The company a role belongs to, from the company fields the role carries. */
+function companyFromJob(job: HubJob): CompanyDetail {
+  return {
+    id: job.listing_id,
+    title: job.company_title,
+    slug: job.company_slug,
+    address_line_1: "",
+    locality: job.locality,
+    city: job.city,
+    latitude: job.latitude,
+    longitude: job.longitude,
+    website: job.company_website,
+    careers_url: job.company_careers_url,
+    company_type: job.company_type,
+    funding_stage: job.funding_stage,
+    country_code: job.country_code,
+  };
+}
+
+function toMapPoint(company: CompanyDetail): MapPoint {
+  return {
+    id: company.id,
+    title: company.title,
+    slug: company.slug,
+    short_description: company.short_description,
+    locality: company.locality,
+    city: company.city,
+    latitude: company.latitude,
+    longitude: company.longitude,
+    is_featured: (company.active_jobs_count ?? 0) > 0,
+    verification_status: "verified",
+    category_name: company.company_type ? company.company_type.replace(/_/g, " ").toUpperCase() : "TECH COMPANY",
+    website: company.website,
+  };
+}
+
+const jobCountOf = (company: CompanyDetail) => company.active_jobs_count ?? 0;
+const choice = (value: string) => (value === "all" ? undefined : value);
+
 export function GlobalTechExplorer({
-  initialCompanies,
-  initialJobs = [],
-  totalDatabaseCompanies = null,
+  initialData = null,
   currentHub = "bengaluru",
   initialType = "all",
   initialSearchQuery = "",
-  knownHubCounts,
-  isRootPage = false,
 }: {
-  initialCompanies: CompanyDetail[];
-  initialJobs?: UnifiedJob[];
-  totalDatabaseCompanies?: number | null;
+  /** The hub's first answers, rendered on the server so the first paint needs no request. */
+  initialData?: HubInitialData | null;
   currentHub?: string;
   initialType?: string;
   initialSearchQuery?: string;
-  knownHubCounts?: Record<string, number>;
-  isRootPage?: boolean;
 }) {
   const [selectedHub, setSelectedHub] = useState<TechHub>(
     GLOBAL_TECH_HUBS.find((h) => h.id === currentHub) || GLOBAL_TECH_HUBS[0]
   );
   const [selectedCountry, setSelectedCountry] = useState<string>("ALL");
-  const [companies, setCompanies] = useState<CompanyDetail[]>(initialCompanies);
-  const [initialLoadState, setInitialLoadState] = useState<"loading" | "ready" | "error">(
-    initialCompanies.length > 0 ? "ready" : "loading",
-  );
-  const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
-  const deferredQuery = useDeferredValue(searchQuery);
-  const [isHubLoading, setIsHubLoading] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialSearchQuery);
   const [hiringOnly, setHiringOnly] = useState<boolean>(false);
   const [selectedType, setSelectedType] = useState<string>(initialType);
   const [selectedStage, setSelectedStage] = useState<string>("all");
@@ -120,7 +157,6 @@ export function GlobalTechExplorer({
   const [selectedTechStack, setSelectedTechStack] = useState<string>("all");
   const [viewMode, setViewMode] = useState<"map" | "grid" | "jobs">("map");
   const [gridPage, setGridPage] = useState<number>(1);
-  const GRID_PAGE_SIZE = 24;
 
   // Split-Screen Map Workbench States
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -129,9 +165,6 @@ export function GlobalTechExplorer({
   const listScrollerRef = useRef<HTMLDivElement | null>(null);
   const highlightedRowRef = useRef<HTMLElement | null>(null);
   const highlightedPinRef = useRef<{ pin: HTMLElement; marker: HTMLElement | null; zIndex: string } | null>(null);
-  const hubFetchRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => hubFetchRef.current?.abort(), []);
 
   // User GPS & Geolocation States
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -166,13 +199,86 @@ export function GlobalTechExplorer({
   const [jobExperience, setJobExperience] = useState<string>("all");
   const [jobDepartment, setJobDepartment] = useState<string>("all");
   const [jobPage, setJobPage] = useState(1);
-  const JOB_PAGE_SIZE = 12;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), QUERY_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Every count, page and cluster below answers these filters, computed by the server from one dataset.
+  const hubFilters = useMemo(
+    () =>
+      normalizeHubFilters({
+        hub: selectedHub.id,
+        type: selectedType,
+        stage: selectedStage,
+        stack: selectedTechStack,
+        query: debouncedQuery,
+        levels: jobFilters.levels,
+        workModes: jobFilters.workModes,
+        categories: jobFilters.categories,
+        freshers: jobFilters.freshers,
+        hiring: hiringOnly,
+      }),
+    [selectedHub.id, selectedType, selectedStage, selectedTechStack, debouncedQuery, jobFilters, hiringOnly],
+  );
+  const filterKey = hubUrl("stats", hubFilters);
 
   // Reset the list position when company filters change.
   useEffect(() => {
     setGridPage(1);
     listScrollerRef.current?.scrollTo({ top: 0 });
-  }, [searchQuery, hiringOnly, selectedType, selectedStage, jobFilters, selectedTechStack, selectedHub]);
+  }, [filterKey, sidebarSort]);
+
+  const [seed] = useState(() => hubSeed(initialData));
+  // Bumped when the hub's data turns out to have changed (a job sync ran); the map then drops its cluster answers.
+  const [dataEpoch, setDataEpoch] = useState(0);
+  const handleHubDataChanged = useCallback(() => {
+    forgetHubAnswers(hubFilters.hub, seed);
+    setDataEpoch((value) => value + 1);
+  }, [hubFilters.hub, seed]);
+  useSeedCheck(initialData, handleHubDataChanged);
+  const summaryResource = useHubResource<AtlasSummary>(SUMMARY_URL, { seed });
+  const statsResource = useHubResource<HubStatsResponse>(filterKey, { seed });
+  const list = useHubList(hubFilters, sidebarSort, HUB_LIST_PAGE_SIZE, seed);
+  const gridResource = useHubResource<HubPageResponse>(
+    viewMode === "grid"
+      ? hubUrl("list", hubFilters, { sort: sidebarSort, offset: (gridPage - 1) * GRID_PAGE_SIZE, limit: GRID_PAGE_SIZE })
+      : null,
+  );
+  const jobsResource = useHubResource<{ total: number; jobs: HubJob[] }>(
+    viewMode === "jobs"
+      ? hubUrl("jobs", { ...hubFilters, hiring: false }, {
+          workplace: choice(jobWorkplace),
+          level: choice(jobExperience),
+          department: choice(jobDepartment),
+          search: jobSearch.trim() || undefined,
+          offset: (jobPage - 1) * JOB_PAGE_SIZE,
+          limit: JOB_PAGE_SIZE,
+        })
+      : null,
+    { delayMs: jobSearch ? QUERY_DEBOUNCE_MS : 0 },
+  );
+
+  const atlasSummary = summaryResource.data;
+  // Unfiltered hub totals are already in the summary, so a hub switch shows its exact numbers before its stats load.
+  const hubTotals =
+    filterKey === hubUrl("stats", normalizeHubFilters({ hub: selectedHub.id })) ? atlasSummary?.hubs[selectedHub.id] : undefined;
+  const stats = statsResource.data;
+  const countsPending = !stats && !hubTotals;
+  const companyTotal = stats?.companies ?? hubTotals?.companies ?? 0;
+  const totalOpenings = stats?.roles ?? hubTotals?.roles ?? 0;
+  const countOf = (value: number) => (countsPending ? "…" : <RollingNumber value={value} />);
+
+  const clusterSource = useMemo(
+    () =>
+      createHubClusterSource(
+        hubFilters,
+        dataEpoch === 0 && initialData && hubUrl("stats", initialData.filters) === filterKey ? initialData.clusters : undefined,
+        handleHubDataChanged,
+      ),
+    [hubFilters, filterKey, initialData, dataEpoch, handleHubDataChanged],
+  );
 
   // Request GPS permission and center map on user's nearest tech hub & coordinates
   const requestUserLocation = useCallback((isUserInitiated = false) => {
@@ -245,45 +351,6 @@ export function GlobalTechExplorer({
             text: `Centered on your location, showing the nearest tech hub: ${closest.name}, ${closest.country} (${distLabel})`,
             type: "success",
           });
-
-          // Fetch hub companies on-demand if needed
-          fetch(`/api/tech-atlas/companies?hub=${encodeURIComponent(closest.id)}&country=${encodeURIComponent(closest.countryCode)}&limit=1000`)
-            .then((res) => {
-              if (!res.ok) throw new Error(`Company request failed (${res.status})`);
-              return res.json();
-            })
-            .then((data) => {
-              if (data.companies && data.companies.length > 0) {
-                const hubResults: CompanyDetail[] = data.companies.map((l: any) => ({
-                  id: l.id,
-                  title: l.title,
-                  slug: l.slug,
-                  short_description: l.short_description,
-                  address_line_1: l.address_line_1,
-                  locality: l.locality,
-                  city: l.city,
-                  latitude: l.latitude,
-                  longitude: l.longitude,
-                  website: l.website,
-                  careers_url: l.careers_url,
-                  company_type: l.company_type || "product_saas",
-                  funding_stage: l.funding_stage || "Product",
-                  employee_range: l.employee_range,
-                  tech_stack: l.tech_stack || [],
-                  founded_year: l.founded_year,
-                  active_jobs_count: l.active_jobs_count || 0,
-                  country_code: l.country_code,
-                  jobs: [],
-                }));
-
-                setCompanies((prev) => {
-                  const existingIds = new Set(prev.map((c) => c.id));
-                  const uniqueNew = hubResults.filter((c) => !existingIds.has(c.id));
-                  return [...uniqueNew, ...prev];
-                });
-              }
-            })
-            .catch((error) => console.error("Could not load companies for the nearest hub:", error));
         }
 
         // Trigger map animation to fly to user coordinates
@@ -322,121 +389,31 @@ export function GlobalTechExplorer({
   // Reset job page when job filters change
   useEffect(() => {
     setJobPage(1);
-  }, [jobSearch, jobWorkplace, jobExperience, jobDepartment]);
+  }, [jobSearch, jobWorkplace, jobExperience, jobDepartment, filterKey]);
 
   const [selectedCompany, setSelectedCompany] = useState<CompanyDetail | null>(null);
   const [mobilePeekCompany, setMobilePeekCompany] = useState<CompanyDetail | null>(null);
+  const [searchResults, setSearchResults] = useState<CompanyDetail[]>([]);
   const [isSearchingServer, setIsSearchingServer] = useState(false);
   const [serverSearchFailed, setServerSearchFailed] = useState(false);
 
-  // Fetch initial batch only if not preloaded via SSR
+  // Suggestions for the search box across every hub. The hub's own list is filtered by the query on the server.
   useEffect(() => {
-    if (companies.length > 0) return;
-    const controller = new AbortController();
-
-    async function loadInitial() {
-      try {
-        const res = await fetch(`/api/tech-atlas/companies?page=0&limit=500`, { signal: controller.signal });
-        if (!res.ok) throw new Error(`Company request failed (${res.status})`);
-        const data = await res.json();
-        if (!Array.isArray(data.companies)) throw new Error("Company request returned an invalid response.");
-        const newBatch: CompanyDetail[] = data.companies.map((l: any) => ({
-          id: l.id,
-          title: l.title,
-          slug: l.slug,
-          address_line_1: l.address_line_1,
-          locality: l.locality,
-          city: l.city,
-          latitude: l.latitude,
-          longitude: l.longitude,
-          website: l.website,
-          careers_url: l.careers_url,
-          company_type: l.company_type || "product_saas",
-          funding_stage: l.funding_stage || "Product",
-          active_jobs_count: l.active_jobs_count || 0,
-          country_code: l.country_code,
-          jobs: [],
-        }));
-        if (!controller.signal.aborted) {
-          setCompanies(newBatch);
-          setInitialLoadState("ready");
-        }
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        console.error("Could not load initial companies:", error);
-        setInitialLoadState("error");
-        setLocationBanner({ text: "Companies could not be loaded. Please try again.", type: "warning" });
-      }
-    }
-
-    loadInitial();
-
-    return () => {
-      controller.abort();
-    };
-  }, [companies.length, initialLoadAttempt]);
-
-  const retryInitialLoad = useCallback(() => {
-    setInitialLoadState("loading");
-    setInitialLoadAttempt((attempt) => attempt + 1);
-    setLocationBanner(null);
-  }, []);
-
-  // Server-side keyword search debounce
-  useEffect(() => {
-    if (!searchQuery.trim() || searchQuery.length < 2) return;
+    const query = searchQuery.trim();
+    if (query.length < 2) return;
 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setIsSearchingServer(true);
       setServerSearchFailed(false);
       try {
-        const res = await fetch(`/api/tech-atlas/companies?q=${encodeURIComponent(searchQuery.trim())}&limit=200`, {
+        const res = await fetch(`/api/tech-atlas/companies?q=${encodeURIComponent(query)}&limit=200`, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`Company search failed (${res.status})`);
-        const data = await res.json();
+        const data = (await res.json()) as { companies?: CompanySearchRow[] };
         if (!Array.isArray(data.companies)) throw new Error("Company search returned an invalid response.");
-        if (!controller.signal.aborted && data.companies.length > 0) {
-          const serverResults: CompanyDetail[] = data.companies.map((l: any) => ({
-            id: l.id,
-            title: l.title,
-            slug: l.slug,
-            short_description: l.short_description,
-            address_line_1: l.address_line_1,
-            locality: l.locality,
-            city: l.city,
-            latitude: l.latitude,
-            longitude: l.longitude,
-            website: l.website,
-            careers_url: l.careers_url,
-            company_type: l.company_type || "product_saas",
-            funding_stage: l.funding_stage || "Product",
-            employee_range: l.employee_range,
-            tech_stack: l.tech_stack || [],
-            founded_year: l.founded_year,
-            active_jobs_count: l.active_jobs_count || 0,
-            country_code: l.country_code,
-            jobs: [],
-          }));
-
-          setCompanies((prev) => {
-            const serverMap = new Map(serverResults.map((c) => [c.id, c]));
-            const updatedExisting = prev.map((c) => {
-              const item = serverMap.get(c.id);
-              if (!item) return c;
-              return {
-                ...item,
-                ...c,
-                jobs: c.jobs && c.jobs.length > 0 ? c.jobs : item.jobs,
-                active_jobs_count: c.active_jobs_count !== undefined ? c.active_jobs_count : item.active_jobs_count,
-              };
-            });
-            const existingIds = new Set(prev.map((c) => c.id));
-            const uniqueNew = serverResults.filter((c) => !existingIds.has(c.id));
-            return [...uniqueNew, ...updatedExisting];
-          });
-        }
+        if (!controller.signal.aborted) setSearchResults(data.companies.map(toCompanyDetail));
       } catch (error) {
         if (!controller.signal.aborted) {
           console.error("Could not search companies:", error);
@@ -454,101 +431,32 @@ export function GlobalTechExplorer({
     };
   }, [searchQuery]);
 
-  // Unified Jobs Collection
-  const allJobs: UnifiedJob[] = useMemo(() => {
-    if (initialJobs && initialJobs.length > 0) {
-      return initialJobs;
-    }
-    const list: UnifiedJob[] = [];
-    companies.forEach((c) => {
-      (c.jobs || []).forEach((j) => {
-        list.push({
-          ...j,
-          company_title: c.title,
-          company_slug: c.slug,
-          listing_id: c.id,
-          company_type: c.company_type,
-          funding_stage: c.funding_stage,
-          locality: c.locality,
-          city: c.city,
-        });
-      });
-    });
-    return list;
-  }, [initialJobs, companies]);
+  // Companies whose full record is already on the client: the loaded list pages, search suggestions and the open one.
+  const knownCompanies = useMemo(() => {
+    const known = new Map<string, CompanyDetail>();
+    for (const company of searchResults) known.set(company.id, company);
+    for (const company of list.items) known.set(company.id, company);
+    for (const company of gridResource.data?.items ?? []) known.set(company.id, company);
+    if (mobilePeekCompany) known.set(mobilePeekCompany.id, mobilePeekCompany);
+    if (selectedCompany) known.set(selectedCompany.id, selectedCompany);
+    return known;
+  }, [searchResults, list.items, gridResource.data, mobilePeekCompany, selectedCompany]);
 
-  const companiesWithPreloadedJobs = useMemo(() => {
-    const jobsByListing = indexJobsByListing(allJobs);
-    return companies.map((company) => {
-      const jobs = jobsByListing.get(company.id);
-      return jobs?.length && !company.jobs?.length
-        ? { ...company, jobs: jobs.map(restorePreloadedJob) }
-        : company;
-    });
-  }, [allJobs, companies]);
-
-  // Filter Jobs by Hub and criteria
-  const filteredJobs = useMemo(() => {
-    return allJobs.filter((job) => {
-      // 0. Hub filter for jobs: verify actual job location or the company's base location matches the selected hub
-      const locMatch =
-        selectedHub.id === "all" ||
-        jobMatchesLocation(job.location_name, selectedHub.id) ||
-        jobMatchesLocation(job.location_name, selectedHub.name) ||
-        jobMatchesLocation(job.locality, selectedHub.id) ||
-        jobMatchesLocation(job.city, selectedHub.id);
-
-      if (!locMatch) {
-        return false;
-      }
-
-      if (jobFilters.levels.length > 0 && !jobFilters.levels.includes(job.role_level ?? "")) return false;
-      if (jobFilters.workModes.length > 0 && (!job.workplace_type || !jobFilters.workModes.includes(job.workplace_type))) return false;
-      if (jobFilters.categories.length > 0 && !jobFilters.categories.includes(job.role_category ?? "")) return false;
-      if (jobFilters.freshers && !job.is_fresher) return false;
-
-      if (jobWorkplace !== "all" && job.workplace_type !== jobWorkplace) return false;
-      if (jobExperience !== "all" && (job.role_level ?? job.experience_level)?.toLowerCase() !== jobExperience.toLowerCase()) return false;
-      if (jobDepartment !== "all" && !job.department?.toLowerCase().includes(jobDepartment.toLowerCase())) return false;
-      if (jobSearch.trim()) {
-        const q = jobSearch.toLowerCase();
-        const matchesTitle = job.title.toLowerCase().includes(q);
-        const matchesCompany = (job.company_title || "").toLowerCase().includes(q);
-        const matchesDept = (job.department || "").toLowerCase().includes(q);
-        const matchesLoc = (job.location_name || "").toLowerCase().includes(q);
-        if (!matchesTitle && !matchesCompany && !matchesDept && !matchesLoc) return false;
-      }
-      return true;
-    });
-  }, [allJobs, selectedHub, jobWorkplace, jobExperience, jobDepartment, jobSearch, jobFilters]);
+  const searchPool = useMemo(() => [...knownCompanies.values()], [knownCompanies]);
 
   const hubCompanyCounts = useMemo(() => {
-    const counts: Record<string, number> = { ...(knownHubCounts || {}) };
-    for (const hub of GLOBAL_TECH_HUBS) {
-      const liveCount = companies.filter((c) => matchesHub(c, hub)).length;
-      counts[hub.id] = Math.max(counts[hub.id] || 0, liveCount);
-    }
+    const counts: Record<string, number> = {};
+    for (const [hubId, totals] of Object.entries(atlasSummary?.hubs ?? {})) counts[hubId] = totals.companies;
     return counts;
-  }, [companies, knownHubCounts]);
+  }, [atlasSummary]);
 
-  // Aggregate company counts per country
-  const countryCompanyCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: companies.length };
-    for (const c of companies) {
-      let cc = (c.country_code || "").toUpperCase();
-      if (!cc) {
-        const matched = GLOBAL_TECH_HUBS.find((h) => matchesHub(c, h));
-        cc = matched?.countryCode || "IN";
-      }
-      counts[cc] = (counts[cc] || 0) + 1;
-    }
-    return counts;
-  }, [companies]);
+  const countryCompanyCounts = useMemo(() => atlasSummary?.countries ?? {}, [atlasSummary]);
 
   // Available countries (only showing those with >0 companies or ALL)
   const availableCountries = useMemo(() => {
+    if (!atlasSummary) return GLOBAL_COUNTRIES;
     return GLOBAL_COUNTRIES.filter((c) => c.code === "ALL" || (countryCompanyCounts[c.code] || 0) > 0);
-  }, [countryCompanyCounts]);
+  }, [atlasSummary, countryCompanyCounts]);
 
   const currentCountryInfo = useMemo(() => {
     return GLOBAL_COUNTRIES.find((c) => c.code === selectedCountry) || GLOBAL_COUNTRIES[0];
@@ -586,208 +494,27 @@ export function GlobalTechExplorer({
     }
   };
 
-  const totalJobPages = Math.ceil(filteredJobs.length / JOB_PAGE_SIZE) || 1;
-  const paginatedJobs = useMemo(() => {
-    const start = (jobPage - 1) * JOB_PAGE_SIZE;
-    return filteredJobs.slice(start, start + JOB_PAGE_SIZE);
-  }, [filteredJobs, jobPage]);
+  const jobsTotal = jobsResource.data?.total ?? 0;
+  const totalJobPages = Math.max(1, Math.ceil(jobsTotal / JOB_PAGE_SIZE));
 
-  // Role counts and matching companies for the level, work mode, role type and freshers filters, answered by the server for this hub.
-  const { facets, companyCounts, ready: facetsReady, failed: facetsFailed, active: jobFiltersOn, loading: facetsLoading } = useJobFacets(
-    { hubId: selectedHub.id, country: selectedHub.countryCode },
-    jobFilters,
-  );
-  const facetGate = jobFiltersOn && !facetsFailed;
+  // Role counts for the level, work mode, role type and freshers filters, answered by the server for this hub.
+  const { facets, failed: facetsFailed, retry: retryFacets, loading: facetsLoading, ready: facetsReady } = useJobFacets(hubFilters);
 
-  // Map of accurate jobs per company strictly matching the currently selected tech hub
-  const hubJobsCountByCompanyId = useMemo(() => {
-    const map = new Map<string, number>();
-    filteredJobs.forEach((job) => {
-      if (job.listing_id) {
-        map.set(job.listing_id, (map.get(job.listing_id) || 0) + 1);
-      }
-    });
-    return map;
-  }, [filteredJobs]);
-
-  // Robust location-filtered job count resolver for any company in the active tech hub
-  const getCompanyJobCount = useCallback(
-    (comp: CompanyDetail): number => {
-      // 0. With role filters on, the count is how many of this company's roles pass them
-      if (facetGate) return companyCounts.get(comp.id) ?? 0;
-
-      // 1. If we have filteredJobs for this hub, that is the authoritative verified per-company count
-      const fromFiltered = hubJobsCountByCompanyId.get(comp.id);
-      if (typeof fromFiltered === "number" && fromFiltered > 0) {
-        return fromFiltered;
-      }
-
-      // 2. If company has jobs array in memory, filter strictly by location matching selectedHub
-      if (comp.jobs && comp.jobs.length > 0) {
-        const localMatches = comp.jobs.filter(
-          (j) =>
-            jobMatchesLocation(j.location_name, selectedHub.id) ||
-            jobMatchesLocation(j.location_name, selectedHub.name)
-        );
-
-        if (localMatches.length > 0) {
-          return localMatches.length;
-        }
-
-        // Company has verified jobs loaded, but NONE match this hub -> 0 local jobs
-        return 0;
-      }
-
-      // 3. Fallback to active_jobs_count only if the company itself belongs to this hub
-      if (matchesHub(comp, selectedHub)) {
-        // Prioritize the DB active_jobs_count.
-        return comp.active_jobs_count || (comp.jobs?.length || 0);
-      }
-
-      return 0;
-    },
-    [selectedHub, hubJobsCountByCompanyId, facetGate, companyCounts]
-  );
-
-  // Filter companies based on tech hub, search, hiring toggle, and stage
-  const filteredCompanies = useMemo(() => {
-    return companiesWithPreloadedJobs.filter((c) => {
-      // 0. Tech Hub Filter
-      if (!matchesHub(c, selectedHub)) {
-        return false;
-      }
-
-      // 1. Hiring filter: only include companies that actually have open positions in this hub
-      if (hiringOnly && getCompanyJobCount(c) === 0) {
-        return false;
-      }
-
-      // 2. Company type
-      if (selectedType !== "all" && c.company_type !== selectedType) {
-        return false;
-      }
-
-      // 3. Stage filter
-      if (selectedStage !== "all" && c.funding_stage !== selectedStage) {
-        return false;
-      }
-
-      // 4. Role filters: keep companies with at least one open role that passes level, work mode, role type and freshers
-      if (facetGate && !companyCounts.has(c.id)) return false;
-
-      // 5. Tech stack tag filter
-      if (selectedTechStack !== "all") {
-        const tag = selectedTechStack.toLowerCase().replace(/[^a-z0-9]/g, "");
-        const inStack = (c.tech_stack || []).some((t) => t.toLowerCase().replace(/[^a-z0-9]/g, "").includes(tag));
-        const inDesc = (c.short_description || "").toLowerCase().includes(selectedTechStack.toLowerCase());
-        const inTitle = (c.title || "").toLowerCase().includes(selectedTechStack.toLowerCase());
-        if (!inStack && !inDesc && !inTitle) return false;
-      }
-
-      // 6. Keyword search
-      if (deferredQuery.trim()) {
-        const q = deferredQuery.toLowerCase();
-        const matchTitle = c.title.toLowerCase().includes(q);
-        const matchLoc = (c.locality || "").toLowerCase().includes(q);
-        const matchTech = (c.tech_stack || []).some((t) => t.toLowerCase().includes(q));
-        const matchJobs = (c.jobs || []).some((j) => j.title.toLowerCase().includes(q));
-        const matchDesc = (c.short_description || "").toLowerCase().includes(q);
-        const matchType = (c.company_type || "").toLowerCase().replace(/_/g, " ").includes(q);
-        
-        // Also check if the query is "saas" and type is "product_saas"
-        const isSaasQuery = q.includes("saas") && (c.company_type || "").includes("saas");
-        
-        if (!matchTitle && !matchLoc && !matchTech && !matchJobs && !matchDesc && !matchType && !isSaasQuery) return false;
-      }
-
-      return true;
-    });
-  }, [companiesWithPreloadedJobs, selectedHub, hiringOnly, selectedType, selectedStage, selectedTechStack, deferredQuery, getCompanyJobCount, facetGate, companyCounts]);
-
-  const paginatedCompanies = useMemo(() => {
-    const start = (gridPage - 1) * GRID_PAGE_SIZE;
-    return filteredCompanies.slice(start, start + GRID_PAGE_SIZE);
-  }, [filteredCompanies, gridPage]);
-
-  // Sidebar companies sorting and progressive hydration
-  const sidebarSortedCompanies = useMemo(() => {
-    const list = [...filteredCompanies];
-    if (sidebarSort === "jobs") {
-      list.sort((a, b) => {
-        const aJobs = getCompanyJobCount(a);
-        const bJobs = getCompanyJobCount(b);
-        return bJobs - aJobs;
-      });
-    } else if (sidebarSort === "name") {
-      list.sort((a, b) => a.title.localeCompare(b.title));
-    } else if (sidebarSort === "stage") {
-      const stageWeight: Record<string, number> = {
-        GCC: 10,
-        Unicorn: 9,
-        Public: 8,
-        "Series C+": 7,
-        "Series B": 6,
-        "Series A": 5,
-        Seed: 4,
-        Bootstrapped: 3,
-      };
-      list.sort(
-        (a, b) => (stageWeight[b.funding_stage || ""] || 0) - (stageWeight[a.funding_stage || ""] || 0)
-      );
+  // Every company matching the filters is on the map: the server clusters them, the client only keeps the records it shows.
+  const locatedListings: MapPoint[] = useMemo(() => {
+    const points: MapPoint[] = [];
+    for (const company of knownCompanies.values()) {
+      if (Number.isFinite(company.latitude) && Number.isFinite(company.longitude)) points.push(toMapPoint(company));
     }
-    return list;
-  }, [filteredCompanies, sidebarSort, getCompanyJobCount]);
+    return points;
+  }, [knownCompanies]);
 
-  const totalOpenings = useMemo(() => {
-    // Return the accurate DB sum from our companies
-    return filteredCompanies.reduce(
-      (acc, c) => acc + getCompanyJobCount(c),
-      0
-    );
-  }, [filteredCompanies, getCompanyJobCount]);
-
-  // Convert to PlaceListing format for InteractiveLeafletCanvas component
-  const locatedListings: (PlaceListing & { latitude: number; longitude: number })[] = useMemo(() => {
-    return filteredCompanies
-      .filter((c) => typeof c.latitude === "number" && typeof c.longitude === "number")
-      .map((c) => ({
-        id: c.id,
-        title: c.title,
-        slug: c.slug,
-        short_description: c.short_description,
-        locality: c.locality,
-        city: c.city,
-        latitude: c.latitude,
-        longitude: c.longitude,
-        is_featured: getCompanyJobCount(c) > 0,
-        verification_status: "verified",
-        category_name: c.company_type ? c.company_type.replace(/_/g, " ").toUpperCase() : "TECH COMPANY",
-        website: c.website,
-      }));
-  }, [filteredCompanies, getCompanyJobCount]);
+  // While a search is pending the map waits for the bounds of every match instead of fitting a partial list.
+  const searchBounds = hubFilters.query ? (statsResource.ready && stats?.bounds ? stats.bounds : null) : undefined;
 
   // Spatial delights: Tech corridors for active hub + live stats
   const hubCorridors = useMemo(() => HUB_CORRIDORS[selectedHub.id] ?? [], [selectedHub.id]);
-
-  const corridorStats = useMemo(() => {
-    const map = new Map<string, { companies: number; roles: number }>();
-    for (const corridor of hubCorridors) {
-      let companiesCount = 0;
-      let rolesCount = 0;
-      for (const c of filteredCompanies) {
-        const hasCoords = typeof c.latitude === "number" && typeof c.longitude === "number";
-        const withinGeo = hasCoords && haversineKm(corridor.lat, corridor.lng, c.latitude!, c.longitude!) <= corridor.radiusKm * 1.2;
-        const localityLower = (c.locality || "").toLowerCase();
-        const matchesKeyword = corridor.keywords.some((kw) => localityLower.includes(kw));
-        if (withinGeo || matchesKeyword) {
-          companiesCount += 1;
-          rolesCount += getCompanyJobCount(c);
-        }
-      }
-      map.set(corridor.id, { companies: companiesCount, roles: rolesCount });
-    }
-    return map;
-  }, [hubCorridors, filteredCompanies, getCompanyJobCount]);
+  const corridorStats = stats?.corridors ?? {};
 
   const highlightedCorridor: TechCorridor | null = useMemo(
     () => (hoveredCorridorId ? hubCorridors.find((c) => c.id === hoveredCorridorId) ?? null : null),
@@ -806,39 +533,25 @@ export function GlobalTechExplorer({
     return { lat: selectedHub.lat, lng: selectedHub.lng };
   }, [commuteRadiusKm, homePin, userLocation, selectedHub.lat, selectedHub.lng]);
 
-  const inCommuteCount = useMemo(() => {
-    if (!effectiveCommuteOrigin || !commuteRadiusKm) return 0;
-    return locatedListings.filter(
-      (p) => haversineKm(effectiveCommuteOrigin.lat, effectiveCommuteOrigin.lng, p.latitude, p.longitude) <= commuteRadiusKm
-    ).length;
-  }, [effectiveCommuteOrigin, commuteRadiusKm, locatedListings]);
+  const ringResource = useHubResource<{ version: string; count: number }>(
+    effectiveCommuteOrigin && commuteRadiusKm
+      ? hubUrl("ring", hubFilters, {
+          lat: Math.round(effectiveCommuteOrigin.lat * 1e4) / 1e4,
+          lng: Math.round(effectiveCommuteOrigin.lng * 1e4) / 1e4,
+          km: commuteRadiusKm,
+        })
+      : null,
+  );
 
   const handleSelectCompanyWithHub = (comp: CompanyDetail, targetHub?: TechHub) => {
     if (targetHub && targetHub.id !== selectedHub.id) {
       handleSelectHub(targetHub);
     }
-    setCompanies((prev) => {
-      const idx = prev.findIndex((c) => c.id === comp.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = {
-          ...updated[idx],
-          ...comp,
-          active_jobs_count: comp.active_jobs_count ?? updated[idx].active_jobs_count,
-          jobs: comp.jobs && comp.jobs.length > 0 ? comp.jobs : updated[idx].jobs,
-        };
-        return updated;
-      }
-      return [comp, ...prev];
-    });
     setSelectedCompany(comp);
     setSearchQuery("");
   };
 
-  const handleSelectHub = (hubOption: any) => {
-    hubFetchRef.current?.abort();
-    hubFetchRef.current = null;
-    setIsHubLoading(false);
+  const handleSelectHub = (hubOption: TechHub) => {
     hasUserManuallyNavigatedRef.current = true;
     const hub = GLOBAL_TECH_HUBS.find((h) => h.id === hubOption.id) || hubOption;
     setSelectedHub(hub);
@@ -851,6 +564,7 @@ export function GlobalTechExplorer({
     setHubNavTrigger((prev) => prev + 1);
     setSelectedCompany(null);
     setSearchQuery("");
+    setDebouncedQuery("");
     setGridPage(1);
     setJobPage(1);
     setLocationBanner(null);
@@ -863,75 +577,6 @@ export function GlobalTechExplorer({
         url.searchParams.set("country", hub.countryCode);
       }
       window.history.replaceState({}, "", url.toString());
-    }
-
-    // Load one additional page for hubs with few companies already in memory.
-    const loadedForHub = companies.filter((c) => matchesHub(c, hub)).length;
-    if (loadedForHub < 200) {
-      const controller = new AbortController();
-      hubFetchRef.current = controller;
-      setIsHubLoading(true);
-      fetch(`/api/tech-atlas/companies?hub=${encodeURIComponent(hub.id)}&country=${encodeURIComponent(hub.countryCode)}&limit=1000`, {
-        signal: controller.signal,
-      })
-        .then((res) => {
-          if (!res.ok) throw new Error(`Company request failed (${res.status})`);
-          return res.json();
-        })
-        .then((data) => {
-          if (!Array.isArray(data.companies)) throw new Error("Hub request returned an invalid response.");
-          if (!controller.signal.aborted && data.companies.length > 0) {
-            const hubResults: CompanyDetail[] = data.companies.map((l: any) => ({
-              id: l.id,
-              title: l.title,
-              slug: l.slug,
-              short_description: l.short_description,
-              address_line_1: l.address_line_1,
-              locality: l.locality,
-              city: l.city,
-              latitude: l.latitude,
-              longitude: l.longitude,
-              website: l.website,
-              careers_url: l.careers_url,
-              company_type: l.company_type || "product_saas",
-              funding_stage: l.funding_stage || "Product",
-              employee_range: l.employee_range,
-              tech_stack: l.tech_stack || [],
-              founded_year: l.founded_year,
-              active_jobs_count: l.active_jobs_count || 0,
-              country_code: l.country_code,
-              jobs: [],
-            }));
-
-            setCompanies((prev) => {
-              const serverMap = new Map(hubResults.map((c) => [c.id, c]));
-              const updatedExisting = prev.map((c) => {
-                const item = serverMap.get(c.id);
-                if (!item) return c;
-                return {
-                  ...c,
-                  ...item,
-                  jobs: c.jobs,
-                  active_jobs_count: Math.max(c.active_jobs_count || 0, item.active_jobs_count || 0),
-                };
-              });
-              const existingIds = new Set(prev.map((c) => c.id));
-              const uniqueNew = hubResults.filter((c) => !existingIds.has(c.id));
-              return [...uniqueNew, ...updatedExisting];
-            });
-          }
-        })
-        .catch((error) => {
-          if (controller.signal.aborted) return;
-          console.error("Could not load companies for the selected hub:", error);
-          setLocationBanner({ text: "Some companies could not be loaded. Try selecting the hub again.", type: "warning" });
-        })
-        .finally(() => {
-          if (hubFetchRef.current === controller) {
-            hubFetchRef.current = null;
-            setIsHubLoading(false);
-          }
-        });
     }
   };
 
@@ -961,19 +606,16 @@ export function GlobalTechExplorer({
     setJob: setJobFilters,
   };
   const applied = appliedFilters(filters, filterActions, TECH_SECTORS);
-  const isLoading = isSearchingServer || isHubLoading || (companies.length === 0 && initialLoadState === "loading") || (facetGate && !facetsReady && companyCounts.size === 0);
+  const queryPending = searchQuery.trim() !== debouncedQuery.trim();
+  const isLoading = queryPending || !statsResource.ready || !list.ready || isSearchingServer;
+  const loadFailed = (statsResource.failed || list.failed) && list.items.length === 0;
+  const retryLoad = useCallback(() => {
+    statsResource.retry();
+    list.retry();
+  }, [statsResource, list]);
 
-  // Per-sector counts for the active hub, shown on the sector chips.
-  const sectorCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: 0 };
-    for (const c of companies) {
-      if (!matchesHub(c, selectedHub)) continue;
-      counts.all += 1;
-      const type = c.company_type || "product_saas";
-      counts[type] = (counts[type] || 0) + 1;
-    }
-    return counts;
-  }, [companies, selectedHub]);
+  // Per-sector counts for the hub under the other filters, shown on the sector chips.
+  const sectorCounts = stats?.sectors ?? {};
 
   const bottomInset = layout === "mobile" ? (snap === "half" ? Math.round(window.innerHeight * 0.4) : snap === "peek" ? 112 : 0) : 0;
 
@@ -982,16 +624,31 @@ export function GlobalTechExplorer({
     setMobilePeekCompany(null);
   }, []);
 
+  // A pin can belong to a company not loaded on the client yet; its record is fetched by id.
+  const pendingSelectionRef = useRef<string | null>(null);
   const handleMapSelection = useCallback((id: string | null) => {
-    const comp = companiesWithPreloadedJobs.find((company) => company.id === id);
-    if (!comp) return;
-    if (layout === "desktop") {
-      setSelectedCompany(comp);
-    } else {
-      setMobilePeekCompany(comp);
-      setSnap("peek");
+    pendingSelectionRef.current = id;
+    if (!id) return;
+    const show = (comp: CompanyDetail) => {
+      if (pendingSelectionRef.current !== id) return;
+      if (layout === "desktop") {
+        setSelectedCompany(comp);
+      } else {
+        setMobilePeekCompany(comp);
+        setSnap("peek");
+      }
+    };
+    const known = knownCompanies.get(id);
+    if (known) {
+      show(known);
+      return;
     }
-  }, [companiesWithPreloadedJobs, layout, setSnap]);
+    fetchHub<{ items: HubCompany[] }>(hubUrl("lookup", normalizeHubFilters({ hub: selectedHub.id }), { ids: id }))
+      .then(({ items }) => {
+        if (items[0]) show(items[0]);
+      })
+      .catch((error) => console.error("Could not load the selected company:", error));
+  }, [knownCompanies, layout, selectedHub.id, setSnap]);
 
   const handlePinHover = useCallback((id: string | null) => {
     highlightedRowRef.current?.classList.remove("is-map-highlighted");
@@ -1032,7 +689,10 @@ export function GlobalTechExplorer({
     });
     if (read("stack")) setSelectedTechStack(read("stack") as string);
     if (read("hiring") === "1") setHiringOnly(true);
-    if (read("q") && !initialSearchQuery) setSearchQuery(read("q") as string);
+    if (read("q") && !initialSearchQuery) {
+      setSearchQuery(read("q") as string);
+      setDebouncedQuery(read("q") as string);
+    }
     const sort = read("sort");
     if (sort === "name" || sort === "stage") setSidebarSort(sort);
     const view = read("view");
@@ -1088,7 +748,7 @@ export function GlobalTechExplorer({
 
   const summary = (
     <>
-      <RollingNumber value={filteredCompanies.length} /> loaded companies in {selectedHub.name}
+      {countOf(companyTotal)} companies in {selectedHub.name}
       {applied.length > 0 && ` · ${applied.length} ${applied.length === 1 ? "filter" : "filters"}`}
     </>
   );
@@ -1099,9 +759,8 @@ export function GlobalTechExplorer({
         <div className="min-w-0">
           <h2 className="truncate font-display text-lg font-semibold tracking-tight text-fg">{selectedHub.name} tech directory</h2>
           <p className="mt-0.5 text-sm text-fg-muted">
-            <RollingNumber value={filteredCompanies.length} /> loaded companies · <RollingNumber value={totalOpenings} /> open roles
+            {countOf(companyTotal)} companies · {countOf(totalOpenings)} open roles
           </p>
-          <p className="mt-1 text-xs text-fg-subtle">Map and list show loaded companies. Search to find more.</p>
         </div>
         <IconButton label="Collapse list" tooltipSide="bottom" size="sm" className="hidden lg:inline-flex" onClick={() => setIsSidebarOpen(false)}>
           <PanelLeftIcon />
@@ -1155,7 +814,8 @@ export function GlobalTechExplorer({
         <Chip
           selected={jobFilters.freshers}
           onClick={() => setJobFilters({ ...jobFilters, freshers: !jobFilters.freshers })}
-          count={facets.freshers || undefined}
+          count={facetsReady ? facets.freshers || undefined : undefined}
+          disabled={!facetsReady && !jobFilters.freshers}
           className="h-8 shrink-0 text-xs"
         >
           Freshers
@@ -1168,32 +828,33 @@ export function GlobalTechExplorer({
     </div>
   );
 
+  const hubIsEmpty = statsResource.ready && companyTotal === 0 && applied.length === 0;
   const listBody =
-    sidebarSortedCompanies.length === 0 ? (
-      companies.length === 0 && initialLoadState === "loading" ? (
+    list.items.length === 0 ? (
+      loadFailed ? (
+        <EmptyState
+          icon={<BuildingIcon />}
+          title="Companies could not be loaded"
+          description="Check your connection and try again."
+          action={<Button onClick={retryLoad}>Try again</Button>}
+        />
+      ) : !list.ready || !statsResource.ready || queryPending ? (
         <div aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
             <CompanyRowSkeleton key={index} />
           ))}
         </div>
-      ) : companies.length === 0 && initialLoadState === "error" ? (
-        <EmptyState
-          icon={<BuildingIcon />}
-          title="Companies could not be loaded"
-          description="Check your connection and try again."
-          action={<Button onClick={retryInitialLoad}>Try again</Button>}
-        />
       ) : (
         <EmptyState
           icon={<BuildingIcon />}
-          title={filteredCompanies.length === 0 && applied.length === 0 ? `Indexing the ${selectedHub.name} ecosystem` : "No matching companies"}
+          title={hubIsEmpty ? `Indexing the ${selectedHub.name} ecosystem` : "No matching companies"}
           description={
-            filteredCompanies.length === 0 && applied.length === 0
+            hubIsEmpty
               ? "This hub is scheduled for ingestion. Explore hubs that already have live data:"
               : "Try clearing your filters or search query."
           }
           action={
-            filteredCompanies.length === 0 && applied.length === 0 ? (
+            hubIsEmpty ? (
               <div className="flex flex-wrap justify-center gap-2">
                 {GLOBAL_TECH_HUBS.filter((hub) => (hubCompanyCounts[hub.id] || 0) > 0).map((hub) => (
                   <Chip key={hub.id} count={hubCompanyCounts[hub.id]} onClick={() => handleSelectHub(hub)}>
@@ -1208,20 +869,33 @@ export function GlobalTechExplorer({
         />
       )
     ) : (
-      <>
-        <VirtualCompanyList
-          companies={sidebarSortedCompanies}
-          scrollerRef={listScrollerRef}
-          hubName={selectedHub.name}
-          selectedId={selectedCompany?.id ?? null}
-          saved={favorites.saved}
-          jobCount={getCompanyJobCount}
-          onToggleSave={favorites.toggle}
-          onSelect={handleSelectCompany}
-          onHover={handleCardHover}
-          onOpenProfile={rememberScroll}
-        />
-      </>
+      <VirtualCompanyList
+        companies={list.items}
+        total={list.total}
+        onEndReached={list.moreFailed ? undefined : list.loadMore}
+        footer={
+          list.moreFailed ? (
+            <div className="flex justify-center px-4 py-4">
+              <Button variant="secondary" size="sm" onClick={list.loadMore}>
+                Load more companies
+              </Button>
+            </div>
+          ) : list.loadingMore ? (
+            <div aria-hidden="true">
+              <CompanyRowSkeleton />
+            </div>
+          ) : null
+        }
+        scrollerRef={listScrollerRef}
+        hubName={selectedHub.name}
+        selectedId={selectedCompany?.id ?? null}
+        saved={favorites.saved}
+        jobCount={jobCountOf}
+        onToggleSave={favorites.toggle}
+        onSelect={handleSelectCompany}
+        onHover={handleCardHover}
+        onOpenProfile={rememberScroll}
+      />
     );
 
   return (
@@ -1231,13 +905,13 @@ export function GlobalTechExplorer({
           <TechAtlasSearch
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            companies={companiesWithPreloadedJobs}
+            companies={searchPool}
             isSearchingServer={isSearchingServer}
             serverSearchFailed={serverSearchFailed}
             selectedHub={selectedHub}
             onSelectCompany={handleSelectCompanyWithHub}
             onSelectHub={handleSelectHub}
-            totalDatabaseCompanies={totalDatabaseCompanies}
+            totalDatabaseCompanies={atlasSummary?.companies ?? null}
           />
         )}
         viewMode={viewMode}
@@ -1287,6 +961,8 @@ export function GlobalTechExplorer({
               <MapErrorBoundary fallbackText="The tech atlas map canvas encountered an issue. Click below to reload.">
                 <InteractiveLeafletCanvas
                   locatedListings={locatedListings}
+                  clusterSource={clusterSource}
+                  searchBounds={searchBounds}
                   activePlaceId={selectedCompany?.id || mobilePeekCompany?.id || null}
                   onHoverPlace={handlePinHover}
                   setActivePlaceId={handleMapSelection}
@@ -1307,7 +983,7 @@ export function GlobalTechExplorer({
                   setUserLocation={setUserLocation}
                   onLocateMe={() => requestUserLocation(true)}
                   flyToUserTrigger={flyToUserTrigger}
-                  searchQuery={searchQuery}
+                  searchQuery={hubFilters.query ?? ""}
                   initialPerspective="street"
                   bottomInset={bottomInset}
                   highlightedCorridor={highlightedCorridor}
@@ -1339,7 +1015,7 @@ export function GlobalTechExplorer({
                       leadingIcon={<PanelLeftIcon className="size-4 text-accent-text" />}
                       onClick={() => setIsSidebarOpen(true)}
                     >
-                      <span className="font-mono tabular">{filteredCompanies.length.toLocaleString("en-US")}</span> companies
+                      <span className="font-mono tabular">{countsPending ? "…" : companyTotal.toLocaleString("en-US")}</span> companies
                     </Button>
                   </div>
                 )}
@@ -1423,7 +1099,7 @@ export function GlobalTechExplorer({
                       })}
                       {commuteRadiusKm && (
                         <span className="px-2 font-mono text-[11px] text-accent-text tabular">
-                          {inCommuteCount} in ring
+                          {ringResource.ready ? (ringResource.data?.count ?? 0).toLocaleString("en-US") : "…"} in ring
                         </span>
                       )}
                     </div>
@@ -1432,19 +1108,19 @@ export function GlobalTechExplorer({
                   {/* Corridor quick-stats popover on hover or focus */}
                   {(highlightedCorridor || focusedCorridor) && (() => {
                     const target = highlightedCorridor ?? focusedCorridor!;
-                    const stats = corridorStats.get(target.id);
-                    if (!stats) return null;
+                    const corridor = corridorStats[target.id];
+                    if (!corridor) return null;
                     return (
                       <div className="glass elev-md motion-blur-in pointer-events-auto inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs text-fg">
                         <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
                         <span className="font-semibold">{target.name}</span>
                         <span className="text-fg-subtle">·</span>
                         <span className="font-mono text-[11px] text-fg-muted tabular">
-                          {stats.companies} companies
+                          {corridor.companies.toLocaleString("en-US")} companies
                         </span>
                         <span className="text-fg-subtle">·</span>
                         <span className="font-mono text-[11px] font-semibold text-success tabular">
-                          {stats.roles.toLocaleString("en-US")} roles
+                          {corridor.roles.toLocaleString("en-US")} roles
                         </span>
                       </div>
                     );
@@ -1468,20 +1144,20 @@ export function GlobalTechExplorer({
         {viewMode === "grid" && (
           <GridView
             hubName={selectedHub.name}
-            total={filteredCompanies.length}
+            total={gridResource.data?.total ?? companyTotal}
             page={gridPage}
             pageSize={GRID_PAGE_SIZE}
-            companies={paginatedCompanies}
-            loading={isLoading}
-            loadError={companies.length === 0 && initialLoadState === "error"}
-            onRetry={retryInitialLoad}
+            companies={gridResource.data?.items ?? []}
+            loading={!gridResource.ready}
+            loadError={gridResource.failed}
+            onRetry={gridResource.retry}
             stage={selectedStage}
             onStage={setSelectedStage}
             onPage={(page) => {
               setGridPage(page);
               document.getElementById("ex-view-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            jobCount={getCompanyJobCount}
+            jobCount={jobCountOf}
             saved={favorites.saved}
             onToggleSave={favorites.toggle}
             onSelect={handleSelectCompany}
@@ -1491,8 +1167,8 @@ export function GlobalTechExplorer({
         {viewMode === "jobs" && (
           <JobsView
             hubName={selectedHub.name}
-            totalOpenings={totalOpenings}
-            jobs={paginatedJobs}
+            totalOpenings={jobsResource.data ? jobsTotal : totalOpenings}
+            jobs={jobsResource.data?.jobs ?? []}
             page={jobPage}
             pageSize={JOB_PAGE_SIZE}
             totalPages={totalJobPages}
@@ -1508,9 +1184,7 @@ export function GlobalTechExplorer({
               setJobPage(page);
               document.getElementById("ex-view-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            companyFor={(job) =>
-              companiesWithPreloadedJobs.find((c) => c.id === job.listing_id || c.title.toLowerCase() === (job.company_title || "").toLowerCase())
-            }
+            companyFor={(job) => knownCompanies.get(job.listing_id ?? "") ?? companyFromJob(job as HubJob)}
             onSelectCompany={handleSelectCompany}
           />
         )}
@@ -1525,10 +1199,12 @@ export function GlobalTechExplorer({
         actions={filterActions}
         sort={sidebarSort}
         onSortChange={setSidebarSort}
-        resultCount={filteredCompanies.length}
+        resultCount={companyTotal}
         appliedCount={applied.length}
         facets={facets}
         facetsLoading={facetsLoading}
+        facetsFailed={facetsFailed}
+        onRetryFacets={retryFacets}
       />
 
       <CompanyDetailDrawer
@@ -1536,19 +1212,6 @@ export function GlobalTechExplorer({
         onClose={() => setSelectedCompany(null)}
         saved={selectedCompany ? favorites.saved.has(selectedCompany.id) : false}
         onToggleSave={selectedCompany ? () => favorites.toggle(selectedCompany.id) : undefined}
-        onJobsLoaded={(companyId, count, jobs) => {
-          setCompanies((prev) =>
-            prev.map((c) =>
-              c.id === companyId
-                ? {
-                    ...c,
-                    active_jobs_count: count > 0 ? count : (c.active_jobs_count || 0),
-                    jobs: jobs && jobs.length > 0 ? jobs : c.jobs,
-                  }
-                : c
-            )
-          );
-        }}
       />
     </div>
   );

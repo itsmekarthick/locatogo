@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import * as fs from "fs";
-import { detectBoard } from "../../src/lib/jobs/providers";
-import { syncListingJobs } from "../../src/lib/jobs/sync-batch";
+import { boardKey, detectBoard, selectBoardOwners, type Board, type ExternalJob } from "../../src/lib/jobs/boards";
+import { fetchJobs } from "../../src/lib/jobs/providers";
+import { syncListingJobs, type SyncableCompany } from "../../src/lib/jobs/sync-batch";
 
 const env: Record<string, string> = { ...process.env } as Record<string, string>;
 const envFile = fs.existsSync(".env.local") ? ".env.local" : (fs.existsSync(".env") ? ".env" : null);
@@ -33,45 +34,51 @@ export async function runJobSync(countryCodeOverride?: string) {
   console.log("===============================================================\n");
 
   const startTime = Date.now();
-  const allCompanies: Array<{
-    id: string;
-    tenant_id: string;
-    title: string;
-    city: string | null;
-    country_code: string | null;
-    careers_url: string | null;
-    website: string | null;
-  }> = [];
-  let offset = 0;
+  const allCompanies: SyncableCompany[] = [];
   const PAGE_SIZE = 1000;
+  let lastId: string | null = null;
 
+  // Keyset paging keeps the sweep complete even while listings change underneath it.
   while (true) {
     let query = supabase
       .from("listings")
-      .select("id, tenant_id, title, city, country_code, careers_url, website")
+      .select("id, tenant_id, title, city, country_code, careers_url, website, domain_id, created_at, company_type, latitude, longitude")
       .eq("status", "published")
       .not("careers_url", "is", null)
-      .order("title")
-      .range(offset, offset + PAGE_SIZE - 1);
+      .order("id")
+      .limit(PAGE_SIZE);
     if (countryCode) query = query.eq("country_code", countryCode);
+    if (lastId) query = query.gt("id", lastId);
 
     const { data, error } = await query;
     if (error || !data) {
-      console.error("Failed to load companies:", error);
-      break;
+      throw new Error(`Failed to load companies: ${error?.message || "no data"}`);
     }
 
     allCompanies.push(...data);
     if (data.length < PAGE_SIZE) break;
-    offset += PAGE_SIZE;
+    lastId = data[data.length - 1].id;
   }
 
   const atsCompanies = allCompanies.filter((c) => detectBoard(c.careers_url));
+  // A country-scoped run only sees part of a domain, so let each listing resolve its owner from the database.
+  const owners = countryCode ? null : selectBoardOwners(atsCompanies);
+  const boardRequests = new Map<string, Promise<ExternalJob[]>>();
+  const loadBoardJobs = (board: Board) => {
+    const key = boardKey(board);
+    let request = boardRequests.get(key);
+    if (!request) {
+      request = fetchJobs(board);
+      boardRequests.set(key, request);
+    }
+    return request;
+  };
   console.log(`Found ${allCompanies.length} published companies with URLs (${atsCompanies.length} with verified ATS boards)\n`);
 
   let totalSynced = 0;
   let totalActiveJobs = 0;
   let totalDeactivatedJobs = 0;
+  let totalFailed = 0;
 
   const CHUNK_SIZE = 15;
   for (let i = 0; i < atsCompanies.length; i += CHUNK_SIZE) {
@@ -82,10 +89,12 @@ export async function runJobSync(countryCodeOverride?: string) {
       chunk.map(async (comp) => {
         const res = await syncListingJobs(supabase, comp, {
           maxJobs: MAX_JOBS_PER_COMPANY,
-          updateLastSyncedAt: true,
+          ownsBoard: owners ? owners.has(comp.id) : undefined,
+          loadBoardJobs,
         });
-        if (!res.synced && res.errorMessage) {
-          console.warn(`\n   ⚠️ ATS error for ${comp.title}: ${res.errorMessage}`);
+        if (!res.synced) {
+          totalFailed++;
+          console.warn(`\n   ⚠️ Sync error for ${comp.title}: ${res.errorMessage || "unknown"}`);
         }
         return res;
       }),
@@ -116,10 +125,21 @@ export async function runJobSync(countryCodeOverride?: string) {
   console.log(`🏢 Companies Updated:   ${totalSynced}/${atsCompanies.length}`);
   console.log(`💼 Active Jobs Live:    ${totalActiveJobs}`);
   console.log(`🧹 Stale Roles Pruned:  ${totalDeactivatedJobs}`);
+  console.log(`❌ Failed Syncs:        ${totalFailed}`);
   console.log("===============================================================\n");
+  return { synced: totalSynced, failed: totalFailed, activeJobs: totalActiveJobs };
 }
 
 const isDirectRun = process.argv[1]?.replace(/\\/g, "/").endsWith("/sync-all-jobs.ts");
 if (isDirectRun) {
-  runJobSync().catch(console.error);
+  runJobSync().then(
+    (summary) => {
+      // Individual ATS boards go down regularly; only fail the run when the database rejected writes broadly.
+      if (summary.synced === 0 && summary.failed > 0) process.exitCode = 1;
+    },
+    (error) => {
+      console.error(error);
+      process.exitCode = 1;
+    },
+  );
 }
