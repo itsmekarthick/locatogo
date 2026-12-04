@@ -7,7 +7,14 @@ export type JobProvider =
   | "smartrecruiters"
   | "workable"
   | "recruitee"
-  | "workday";
+  | "workday"
+  | "rippling"
+  | "pinpoint"
+  | "breezy"
+  | "zohorecruit"
+  | "jazzhr"
+  | "manatal"
+  | "kula";
 
 export type ExternalJob = {
   providerJobId: string;
@@ -55,9 +62,9 @@ export function filterRecentJobs(
   return rawJobs.filter((job) => isJobWithinMaxAge(job.postedAt, maxAgeDays, nowMs));
 }
 
-function tokenFromPath(url: URL): string | null {
-  return url.pathname.split("/").filter(Boolean)[0] || null;
-}
+const ZOHO_SKIP_SUBDOMAINS = new Set(["www", "recruit", "accounts", "help", "creator"]);
+const PINPOINT_SKIP_SUBDOMAINS = new Set(["www", "app", "api", "cdn", "assets"]);
+const BREEZY_SKIP_SUBDOMAINS = new Set(["www", "app", "api", "cdn", "help"]);
 
 export function detectBoard(value: string | null | undefined): Board | null {
   if (!value) return null;
@@ -72,7 +79,12 @@ export function detectBoard(value: string | null | undefined): Board | null {
   const segments = url.pathname.split("/").filter(Boolean);
   const token = segments[0] || null;
 
-  if (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") {
+  if (
+    host === "boards.greenhouse.io" ||
+    host === "job-boards.greenhouse.io" ||
+    host === "boards.eu.greenhouse.io" ||
+    host === "job-boards.eu.greenhouse.io"
+  ) {
     if (token === "embed") {
       const embedded = url.searchParams.get("for")?.trim();
       return embedded ? { provider: "greenhouse", token: embedded } : null;
@@ -80,7 +92,11 @@ export function detectBoard(value: string | null | undefined): Board | null {
     return token ? { provider: "greenhouse", token } : null;
   }
   if (host === "jobs.lever.co") return token ? { provider: "lever", token } : null;
+  if (host === "jobs.eu.lever.co") return token ? { provider: "lever", token: `${host}/${token}` } : null;
   if (host === "jobs.ashbyhq.com") return token ? { provider: "ashby", token } : null;
+  if (host === "api.ashbyhq.com" && segments[0] === "posting-api" && segments[1] === "job-board" && segments[2]) {
+    return { provider: "ashby", token: segments[2] };
+  }
   if (host === "careers.smartrecruiters.com" || host === "jobs.smartrecruiters.com") {
     return token && token.toLowerCase() !== "my-applications" ? { provider: "smartrecruiters", token } : null;
   }
@@ -101,7 +117,79 @@ export function detectBoard(value: string | null | undefined): Board | null {
     }
     return null;
   }
+  if (/^wd\d+\.myworkdaysite\.com$/.test(host) && segments[0] === "recruiting" && segments[1] && segments[2]) {
+    return { provider: "workday", token: `${host}/recruiting/${segments[1]}/${segments[2]}` };
+  }
+  if (host === "ats.rippling.com") {
+    const idx = segments[0] && LOCALE_SEGMENT_RE.test(segments[0]) ? 1 : 0;
+    const slug = segments[idx];
+    return slug && slug !== "api" ? { provider: "rippling", token: slug } : null;
+  }
+  if (host.endsWith(".pinpointhq.com")) {
+    const subdomain = host.slice(0, -".pinpointhq.com".length);
+    return subdomain && !PINPOINT_SKIP_SUBDOMAINS.has(subdomain) ? { provider: "pinpoint", token: subdomain } : null;
+  }
+  if (host.endsWith(".breezy.hr")) {
+    const subdomain = host.slice(0, -".breezy.hr".length);
+    return subdomain && !BREEZY_SKIP_SUBDOMAINS.has(subdomain) ? { provider: "breezy", token: subdomain } : null;
+  }
+  if (/^[a-z0-9-]+\.zohorecruit\.(in|com|eu|com\.au)$/.test(host)) {
+    const subdomain = host.split(".")[0];
+    if (!ZOHO_SKIP_SUBDOMAINS.has(subdomain)) {
+      const pagename = segments[0]?.toLowerCase() === "jobs" && segments[1] ? segments[1] : "Careers";
+      return { provider: "zohorecruit", token: `${host}/jobs/${pagename}` };
+    }
+    return null;
+  }
+  if (host.endsWith(".applytojob.com")) {
+    const subdomain = host.slice(0, -".applytojob.com".length);
+    return subdomain && subdomain !== "www" && subdomain !== "app" ? { provider: "jazzhr", token: subdomain } : null;
+  }
+  if (host.endsWith(".careers-page.com")) {
+    const subdomain = host.slice(0, -".careers-page.com".length);
+    return subdomain && subdomain !== "www" ? { provider: "manatal", token: subdomain } : null;
+  }
+  if (host === "careers.kula.ai") {
+    return token && !["api", "static", "assets"].includes(token.toLowerCase()) ? { provider: "kula", token } : null;
+  }
   return null;
+}
+
+export function canonicalBoardUrl(board: Board): string {
+  switch (board.provider) {
+    case "greenhouse":
+      return `https://boards.greenhouse.io/${board.token}`;
+    case "lever":
+      return board.token.startsWith("jobs.eu.lever.co/") ? `https://${board.token}` : `https://jobs.lever.co/${board.token}`;
+    case "ashby":
+      return `https://jobs.ashbyhq.com/${board.token}`;
+    case "smartrecruiters":
+      return `https://careers.smartrecruiters.com/${board.token}`;
+    case "workable":
+      return `https://apply.workable.com/${board.token}`;
+    case "recruitee":
+      return `https://${board.token}.recruitee.com`;
+    case "workday": {
+      const recruitingIdx = board.token.indexOf("/recruiting/");
+      if (recruitingIdx > 0) return `https://${board.token}`;
+      const slashIdx = board.token.indexOf("/");
+      return `https://${board.token.slice(0, slashIdx)}/en-US/${board.token.slice(slashIdx + 1)}`;
+    }
+    case "rippling":
+      return `https://ats.rippling.com/${board.token}/jobs`;
+    case "pinpoint":
+      return `https://${board.token}.pinpointhq.com`;
+    case "breezy":
+      return `https://${board.token}.breezy.hr`;
+    case "zohorecruit":
+      return `https://${board.token}`;
+    case "jazzhr":
+      return `https://${board.token}.applytojob.com/apply`;
+    case "manatal":
+      return `https://${board.token}.careers-page.com`;
+    case "kula":
+      return `https://careers.kula.ai/${board.token}`;
+  }
 }
 
 export function boardKey(board: Board): string {

@@ -88,6 +88,37 @@ test("detectBoard supports Workable, Recruitee, Workday, and Greenhouse embed UR
   );
 });
 
+test("detectBoard supports EU Greenhouse/Lever, Workdaysite, Rippling, Pinpoint, Breezy, and Zoho Recruit", () => {
+  assert.deepEqual(detectBoard("https://job-boards.eu.greenhouse.io/acme"), { provider: "greenhouse", token: "acme" });
+  assert.deepEqual(detectBoard("https://jobs.eu.lever.co/acme"), {
+    provider: "lever",
+    token: "jobs.eu.lever.co/acme",
+  });
+  assert.deepEqual(
+    detectBoard("https://wd5.myworkdaysite.com/recruiting/microchiphr/External/job/TX/Engineer_R1"),
+    { provider: "workday", token: "wd5.myworkdaysite.com/recruiting/microchiphr/External" },
+  );
+  assert.deepEqual(detectBoard("https://ats.rippling.com/overland-ai/jobs/123"), {
+    provider: "rippling",
+    token: "overland-ai",
+  });
+  assert.deepEqual(detectBoard("https://wolve.pinpointhq.com/en/postings/123"), {
+    provider: "pinpoint",
+    token: "wolve",
+  });
+  assert.deepEqual(detectBoard("https://connexa.breezy.hr/"), { provider: "breezy", token: "connexa" });
+  assert.deepEqual(detectBoard("https://sedintechnologies.zohorecruit.in/jobs/Careers"), {
+    provider: "zohorecruit",
+    token: "sedintechnologies.zohorecruit.in/jobs/Careers",
+  });
+  assert.deepEqual(detectBoard("https://bodyspec.applytojob.com/apply/713BRrix4G/Business-Ops"), {
+    provider: "jazzhr",
+    token: "bodyspec",
+  });
+  assert.deepEqual(detectBoard("https://mudrex.careers-page.com/"), { provider: "manatal", token: "mudrex" });
+  assert.deepEqual(detectBoard("https://careers.kula.ai/cashfree?jobs=true"), { provider: "kula", token: "cashfree" });
+});
+
 test("buildSyncPayload prioritizes local India and city roles on multi-region boards", () => {
   const mk = (id, loc) => ({
     providerJobId: id,

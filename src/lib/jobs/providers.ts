@@ -1,6 +1,6 @@
 import { detectBoard, type Board, type ExternalJob } from "./boards";
 
-export { detectBoard, type Board, type ExternalJob, type JobProvider } from "./boards";
+export { canonicalBoardUrl, detectBoard, type Board, type ExternalJob, type JobProvider } from "./boards";
 
 const CAREER_PATHS = ["/careers", "/jobs", "/work-with-us", "/join-us", "/career"];
 
@@ -90,8 +90,14 @@ export function parseJobPostingJsonLd(html: string, pageUrl: string): ExternalJo
     for (const job of jobPostingNodes(block)) {
       const title = stringValue(job.title);
       if (!title) continue;
-      const applyUrl = stringValue(job.url);
-      if (!applyUrl) continue;
+      const rawApplyUrl = stringValue(job.url);
+      if (!rawApplyUrl) continue;
+      let applyUrl = rawApplyUrl;
+      try {
+        applyUrl = new URL(rawApplyUrl, pageUrl).toString();
+      } catch {
+        continue;
+      }
       const providerJobId = applyUrl;
       if (seen.has(providerJobId)) continue;
       seen.add(providerJobId);
@@ -142,13 +148,18 @@ function normalizeWebsite(value: string): URL | null {
 
 function linkedUrls(html: string, pageUrl: string): string[] {
   const urls = new Set<string>();
-  const pattern = /(?:href|src)=["']([^"']+)["']/gi;
+  const pattern = /(?:href|src|action|data-url)=["']([^"']+)["']/gi;
   for (const match of html.matchAll(pattern)) {
     try {
       urls.add(new URL(match[1], pageUrl).toString());
     } catch {
       // Ignore malformed links.
     }
+  }
+  const embeddedAts =
+    /https?:\/\/[a-z0-9.-]*(?:greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|recruitee\.com|myworkdayjobs\.com|myworkdaysite\.com|ats\.rippling\.com|pinpointhq\.com|breezy\.hr|applytojob\.com|careers-page\.com|careers\.kula\.ai|zohorecruit\.(?:in|com|eu|com\.au))\/[^\s"'<>\\)]+/gi;
+  for (const match of html.matchAll(embeddedAts)) {
+    urls.add(match[0]);
   }
   return [...urls];
 }
@@ -188,6 +199,18 @@ export async function fetchCareerPageJobs(value: string | null | undefined): Pro
       seen.add(job.providerJobId);
       jobs.push(job);
     }
+    if (page.value.html.includes("/recruit/")) {
+      try {
+        const origin = new URL(page.value.url).origin;
+        for (const job of await fetchZohoRecruit(`${new URL(origin).host}/jobs/Careers`)) {
+          if (seen.has(job.providerJobId)) continue;
+          seen.add(job.providerJobId);
+          jobs.push(job);
+        }
+      } catch {
+        // Not a Zoho Recruit portal.
+      }
+    }
   }
   return jobs;
 }
@@ -206,9 +229,12 @@ async function fetchGreenhouse(token: string, signal?: AbortSignal): Promise<Ext
 }
 
 async function fetchLever(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const isEu = token.startsWith("jobs.eu.lever.co/");
+  const slug = isEu ? token.slice("jobs.eu.lever.co/".length) : token;
+  const apiHost = isEu ? "api.eu.lever.co" : "api.lever.co";
   const jobs: ExternalJob[] = [];
   for (let skip = 0; ; skip += 100) {
-    const data = await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json&skip=${skip}`, signal);
+    const data = await getJson(`https://${apiHost}/v0/postings/${encodeURIComponent(slug)}?mode=json&skip=${skip}`, signal);
     if (!Array.isArray(data) || data.length === 0) break;
     jobs.push(...data.map((job: any) => ({
       providerJobId: String(job.id),
@@ -388,8 +414,18 @@ async function fetchWorkday(token: string, options?: FetchJobsOptions): Promise<
   const slashIdx = token.indexOf("/");
   if (slashIdx <= 0) return [];
   const host = token.slice(0, slashIdx);
-  const site = token.slice(slashIdx + 1);
-  const tenant = host.split(".")[0];
+  const rest = token.slice(slashIdx + 1);
+  let tenant = host.split(".")[0];
+  let site = rest;
+  let applyBase = `https://${host}/en-US/${site}`;
+
+  if (rest.startsWith("recruiting/")) {
+    const parts = rest.split("/").filter(Boolean);
+    if (parts.length < 3) return [];
+    tenant = parts[1];
+    site = parts[2];
+    applyBase = `https://${host}/recruiting/${tenant}/${site}`;
+  }
   if (!tenant || !site) return [];
 
   const endpoint = `https://${host}/wday/cxs/${encodeURIComponent(tenant)}/${encodeURIComponent(site)}/jobs`;
@@ -434,7 +470,7 @@ async function fetchWorkday(token: string, options?: FetchJobsOptions): Promise<
           department: null,
           locationName: location,
           workplaceType: workplaceType(`${title} ${location}`),
-          applyUrl: `https://${host}/en-US/${site}${externalPath}`,
+          applyUrl: `${applyBase}${externalPath}`,
           postedAt: parseWorkdayPostedOn(job.postedOn),
         });
       }
@@ -444,6 +480,228 @@ async function fetchWorkday(token: string, options?: FetchJobsOptions): Promise<
 
     return jobs;
   });
+}
+
+async function fetchRippling(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(
+    `https://api.rippling.com/platform/api/ats/v2/board/${encodeURIComponent(token)}/jobs`,
+    signal,
+  );
+  const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
+  return items
+    .filter((job: any) => stringValue(job?.name) && stringValue(job?.url))
+    .map((job: any) => {
+      const locs = Array.isArray(job.locations) ? job.locations : [];
+      const location =
+        locs
+          .map((loc: any) => stringValue(loc?.name))
+          .filter(Boolean)
+          .join("; ") || "Unspecified";
+      const rawWork = stringValue(locs[0]?.workplaceType) || "";
+      const mappedWork: ExternalJob["workplaceType"] =
+        rawWork === "REMOTE"
+          ? "remote"
+          : rawWork === "HYBRID"
+            ? "hybrid"
+            : workplaceType(`${job.name} ${location}`);
+      return {
+        providerJobId: String(job.id || job.url),
+        title: String(job.name).trim(),
+        department: stringValue(job.department?.displayName) || stringValue(job.department?.name),
+        locationName: location,
+        workplaceType: mappedWork,
+        applyUrl: String(job.url).trim(),
+        postedAt: timestampValue(job.createdAt || job.publishedAt),
+      };
+    });
+}
+
+async function fetchPinpoint(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(`https://${encodeURIComponent(token)}.pinpointhq.com/postings.json`, signal);
+  const postings = Array.isArray(data?.data) ? data.data : [];
+  return postings
+    .filter((job: any) => stringValue(job?.title) && stringValue(job?.url))
+    .map((job: any) => {
+      const location =
+        stringValue(job.location?.name) ||
+        [job.location?.city, job.location?.province].map(stringValue).filter(Boolean).join(", ") ||
+        "Unspecified";
+      const rawWork = (stringValue(job.workplace_type) || "").toLowerCase();
+      const mappedWork: ExternalJob["workplaceType"] =
+        rawWork === "remote"
+          ? "remote"
+          : rawWork === "hybrid"
+            ? "hybrid"
+            : workplaceType(`${job.title} ${location} ${rawWork}`);
+      return {
+        providerJobId: String(job.id || job.url),
+        title: String(job.title).trim(),
+        department: stringValue(job.job?.department?.name) || stringValue(job.department?.name),
+        locationName: location,
+        workplaceType: mappedWork,
+        applyUrl: String(job.url).trim(),
+        postedAt: timestampValue(job.published_at || job.created_at),
+      };
+    });
+}
+
+async function fetchBreezy(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const data = await getJson(`https://${encodeURIComponent(token)}.breezy.hr/json`, signal);
+  const items = Array.isArray(data) ? data : [];
+  return items
+    .filter((job: any) => stringValue(job?.name) && stringValue(job?.url))
+    .map((job: any) => {
+      const location =
+        stringValue(job.location?.name) ||
+        [job.location?.city, job.location?.state?.id, job.location?.country?.name]
+          .map(stringValue)
+          .filter(Boolean)
+          .join(", ") ||
+        (job.location?.is_remote ? "Remote" : "Unspecified");
+      return {
+        providerJobId: String(job.id || job.friendly_id || job.url),
+        title: String(job.name).trim(),
+        department: stringValue(job.department),
+        locationName: location,
+        workplaceType: job.location?.is_remote ? "remote" : workplaceType(`${job.name} ${location}`),
+        applyUrl: String(job.url).trim(),
+        postedAt: timestampValue(job.published_date),
+      };
+    });
+}
+
+async function fetchZohoRecruit(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const marker = token.indexOf("/jobs/");
+  const host = marker > 0 ? token.slice(0, marker) : token;
+  const pagename = marker > 0 ? token.slice(marker + "/jobs/".length) : "Careers";
+  const data = await getJson(
+    `https://${host}/recruit/v2/public/Job_Openings?pagename=${encodeURIComponent(pagename)}`,
+    signal,
+  );
+  const rows = Array.isArray(data?.data) ? data.data : [];
+  return rows
+    .filter((job: any) => stringValue(job?.Posting_Title || job?.Job_Opening_Name))
+    .map((job: any) => {
+      const title = stringValue(job.Posting_Title) || stringValue(job.Job_Opening_Name) || "Open Role";
+      const location =
+        [job.City, job.State, job.Country].map(stringValue).filter(Boolean).join(", ") ||
+        (job.Is_Remote ? "Remote" : "Unspecified");
+      const id = String(job.id || job.Job_Opening_ID || title);
+      const applyUrl =
+        stringValue(job.$url) || `https://${host}/jobs/${encodeURIComponent(pagename)}/${encodeURIComponent(id)}`;
+      return {
+        providerJobId: id,
+        title,
+        department: stringValue(job.Department) || stringValue(job.Industry),
+        locationName: location,
+        workplaceType: job.Is_Remote ? "remote" : workplaceType(`${title} ${location}`),
+        applyUrl,
+        postedAt: timestampValue(job.Modified_Time || job.Date_Opened || job.Created_Time),
+      };
+    });
+}
+
+async function fetchJazzHr(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const timeout = AbortSignal.timeout(15_000);
+  const res = await fetch(`https://${encodeURIComponent(token)}.applytojob.com/apply`, {
+    headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "LocaToGo-Tech-Atlas/1.0" },
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    next: { revalidate: 0 },
+  });
+  if (!res.ok) throw new Error(`Provider returned ${res.status}`);
+  const html = await res.text();
+  const blockPattern =
+    /<li[^>]*list-group-item[^>]*>[\s\S]*?<a[^>]+href=["'](https:\/\/[^"']+\.applytojob\.com\/apply\/([a-zA-Z0-9]+)\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:fa-map-marker[^>]*><\/i>\s*([^<\n]+))?[\s\S]*?<\/li>/gi;
+  const jobs: ExternalJob[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(blockPattern)) {
+    const applyUrl = m[1].trim();
+    const id = m[2].trim();
+    const title = m[3].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const location = (m[4] || "Unspecified").replace(/\s+/g, " ").trim() || "Unspecified";
+    if (!title || seen.has(id)) continue;
+    seen.add(id);
+    jobs.push({
+      providerJobId: id,
+      title,
+      department: null,
+      locationName: location,
+      workplaceType: workplaceType(`${title} ${location}`),
+      applyUrl,
+      postedAt: null,
+    });
+  }
+  return jobs;
+}
+
+async function fetchManatal(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const timeout = AbortSignal.timeout(15_000);
+  const res = await fetch(`https://${encodeURIComponent(token)}.careers-page.com/`, {
+    headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "LocaToGo-Tech-Atlas/1.0" },
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    next: { revalidate: 0 },
+  });
+  if (!res.ok) throw new Error(`Provider returned ${res.status}`);
+  const html = await res.text();
+  const linkRe = /<a[^>]+href=["'](\/jobs\/([a-f0-9-]+))["'][^>]*class=["'][^"']*job-title-link[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const jobs: ExternalJob[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(linkRe)) {
+    const path = m[1];
+    const id = m[2];
+    const title = m[3].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+    if (!title || seen.has(id)) continue;
+    seen.add(id);
+    jobs.push({
+      providerJobId: id,
+      title,
+      department: null,
+      locationName: "Unspecified",
+      workplaceType: workplaceType(title),
+      applyUrl: `https://${token}.careers-page.com${path}`,
+      postedAt: null,
+    });
+  }
+  return jobs;
+}
+
+async function fetchKula(token: string, signal?: AbortSignal): Promise<ExternalJob[]> {
+  const timeout = AbortSignal.timeout(15_000);
+  const res = await fetch(`https://careers.kula.ai/${encodeURIComponent(token)}?jobs=true`, {
+    headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0" },
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    next: { revalidate: 0 },
+  });
+  if (!res.ok) throw new Error(`Provider returned ${res.status}`);
+  const html = await res.text();
+  const slugPattern = new RegExp(`/${token.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&")}/(\\d+-[a-z0-9-]+)`, "gi");
+  const seen = new Set<string>();
+  const jobs: ExternalJob[] = [];
+  for (const m of html.matchAll(slugPattern)) {
+    const slug = m[1];
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    const id = slug.split("-")[0];
+    const windowStart = Math.max(0, (m.index ?? 0) - 40);
+    const snippet = html.slice(windowStart, (m.index ?? 0) + 500);
+    const pTexts = [...snippet.matchAll(/<p[^>]*>([^<]+)<\/p>/gi)].map((p) => p[1].trim()).filter(Boolean);
+    const title =
+      pTexts.find((t) => !/^apply now$/i.test(t) && t.length > 3) ||
+      slug
+        .slice(id.length + 1)
+        .replace(/-/g, " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+    jobs.push({
+      providerJobId: id,
+      title,
+      department: null,
+      locationName: "Unspecified",
+      workplaceType: workplaceType(title),
+      applyUrl: `https://careers.kula.ai/${token}/${slug}?jobs=true`,
+      postedAt: null,
+    });
+  }
+  return jobs;
 }
 
 export async function fetchJobs(board: Board, options?: FetchJobsOptions): Promise<ExternalJob[]> {
@@ -469,6 +727,27 @@ export async function fetchJobs(board: Board, options?: FetchJobsOptions): Promi
       break;
     case "workday":
       list = await fetchWorkday(board.token, options);
+      break;
+    case "rippling":
+      list = await fetchRippling(board.token, options?.signal);
+      break;
+    case "pinpoint":
+      list = await fetchPinpoint(board.token, options?.signal);
+      break;
+    case "breezy":
+      list = await fetchBreezy(board.token, options?.signal);
+      break;
+    case "zohorecruit":
+      list = await fetchZohoRecruit(board.token, options?.signal);
+      break;
+    case "jazzhr":
+      list = await fetchJazzHr(board.token, options?.signal);
+      break;
+    case "manatal":
+      list = await fetchManatal(board.token, options?.signal);
+      break;
+    case "kula":
+      list = await fetchKula(board.token, options?.signal);
       break;
   }
 

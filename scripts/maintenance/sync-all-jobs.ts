@@ -60,7 +60,13 @@ export async function runJobSync(countryCodeOverride?: string) {
     lastId = data[data.length - 1].id;
   }
 
-  const atsCompanies = allCompanies.filter((c) => detectBoard(c.careers_url));
+  const syncCandidates = allCompanies.filter((c) => {
+    if (detectBoard(c.careers_url)) return true;
+    const careers = (c.careers_url || "").trim().replace(/\/+$/, "").toLowerCase();
+    const website = (c.website || "").trim().replace(/\/+$/, "").toLowerCase();
+    return Boolean(careers && careers !== website);
+  });
+  const atsCompanies = syncCandidates.filter((c) => detectBoard(c.careers_url));
   // A country-scoped run only sees part of a domain, so let each listing resolve its owner from the database.
   const owners = countryCode ? null : selectBoardOwners(atsCompanies);
   const boardRequests = new Map<string, Promise<ExternalJob[]>>();
@@ -74,7 +80,9 @@ export async function runJobSync(countryCodeOverride?: string) {
     }
     return request;
   };
-  console.log(`Found ${allCompanies.length} published companies with URLs (${atsCompanies.length} with verified ATS boards)\n`);
+  console.log(
+    `Found ${allCompanies.length} published companies with URLs (${atsCompanies.length} ATS boards, ${syncCandidates.length - atsCompanies.length} custom career pages)\n`,
+  );
 
   let totalSynced = 0;
   let totalActiveJobs = 0;
@@ -82,15 +90,17 @@ export async function runJobSync(countryCodeOverride?: string) {
   let totalFailed = 0;
 
   const CHUNK_SIZE = 15;
-  for (let i = 0; i < atsCompanies.length; i += CHUNK_SIZE) {
-    const chunk = atsCompanies.slice(i, i + CHUNK_SIZE);
-    process.stdout.write(`\n[${i + 1}-${Math.min(i + CHUNK_SIZE, atsCompanies.length)}/${atsCompanies.length}] Processing batch of ${chunk.length}... `);
+  for (let i = 0; i < syncCandidates.length; i += CHUNK_SIZE) {
+    const chunk = syncCandidates.slice(i, i + CHUNK_SIZE);
+    process.stdout.write(`\n[${i + 1}-${Math.min(i + CHUNK_SIZE, syncCandidates.length)}/${syncCandidates.length}] Processing batch of ${chunk.length}... `);
 
     const results = await Promise.all(
       chunk.map(async (comp) => {
+        const isBoard = Boolean(detectBoard(comp.careers_url));
         const res = await syncListingJobs(supabase, comp, {
           maxJobs: MAX_JOBS_PER_COMPANY,
-          ownsBoard: owners ? owners.has(comp.id) : undefined,
+          includeCareerPage: !isBoard,
+          ownsBoard: isBoard ? (owners ? owners.has(comp.id) : undefined) : true,
           loadBoardJobs,
         });
         if (!res.synced) {
@@ -123,7 +133,7 @@ export async function runJobSync(countryCodeOverride?: string) {
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log("\n===============================================================");
   console.log(`🎉 JOB SYNC COMPLETED in ${elapsed}s`);
-  console.log(`🏢 Companies Updated:   ${totalSynced}/${atsCompanies.length}`);
+  console.log(`🏢 Companies Updated:   ${totalSynced}/${syncCandidates.length}`);
   console.log(`💼 Active Jobs Live:    ${totalActiveJobs}`);
   console.log(`🧹 Stale Roles Pruned:  ${totalDeactivatedJobs}`);
   console.log(`❌ Failed Syncs:        ${totalFailed}`);
