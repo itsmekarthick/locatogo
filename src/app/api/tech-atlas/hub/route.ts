@@ -34,6 +34,7 @@ const leavesSchema = z.object({ cluster: z.coerce.number().int().min(0), offset:
 const lookupSchema = z.object({ ids: z.string().max(50 * 37).transform((value) => value.split(",")).pipe(z.array(z.string().uuid()).min(1).max(50)) });
 const ringSchema = z.object({ lat: coordinate(90), lng: coordinate(180), km: z.coerce.number().positive().max(100) });
 const jobsSchema = z.object({
+  location: z.enum(["hub", "all"]).optional().default("hub"),
   workplace: z.enum(["on_site", "hybrid", "remote", "all"]).optional().transform((value) => (value && value !== "all" ? value : null)),
   level: optionalText(40),
   department: optionalText(80),

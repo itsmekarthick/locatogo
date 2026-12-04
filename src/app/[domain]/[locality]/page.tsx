@@ -39,18 +39,47 @@ const LOCALITY_COORDS: Record<string, { lat: number; lng: number; zoom: number }
   "financial-district": { lat: 17.4156, lng: 78.3428, zoom: 14 },
   "madhapur": { lat: 17.4483, lng: 78.3915, zoom: 14 },
   "raidurg": { lat: 17.4339, lng: 78.3758, zoom: 14 },
+  "kondapur": { lat: 17.4622, lng: 78.3568, zoom: 14 },
+  "kokapet": { lat: 17.3924, lng: 78.3292, zoom: 14 },
+  "manikonda": { lat: 17.405, lng: 78.384, zoom: 14 },
+  "jubilee-hills": { lat: 17.4326, lng: 78.4071, zoom: 14 },
+  "banjara-hills": { lat: 17.4256, lng: 78.4426, zoom: 14 },
+  "begumpet": { lat: 17.4437, lng: 78.4631, zoom: 14 },
+  "kukatpally": { lat: 17.4948, lng: 78.3996, zoom: 14 },
+  "uppal": { lat: 17.4065, lng: 78.5591, zoom: 14 },
+  "secunderabad": { lat: 17.4399, lng: 78.4983, zoom: 14 },
   "cyber-city": { lat: 28.495, lng: 77.089, zoom: 14 },
   "sector-62-noida": { lat: 28.6258, lng: 77.3653, zoom: 14 },
   "bkc": { lat: 19.0657, lng: 72.8687, zoom: 14 },
   "powai": { lat: 19.1176, lng: 72.906, zoom: 14 },
   "lower-parel": { lat: 18.9977, lng: 72.8311, zoom: 14 },
+  "andheri-east": { lat: 19.1136, lng: 72.8697, zoom: 14 },
+  "goregaon": { lat: 19.1551, lng: 72.852, zoom: 14 },
+  "malad": { lat: 19.1828, lng: 72.8364, zoom: 14 },
+  "vikhroli": { lat: 19.1116, lng: 72.9278, zoom: 14 },
+  "thane": { lat: 19.2, lng: 72.956, zoom: 14 },
+  "airoli": { lat: 19.1579, lng: 72.999, zoom: 14 },
+  "vashi": { lat: 19.0771, lng: 72.9986, zoom: 14 },
+  "belapur": { lat: 19.033, lng: 73.0297, zoom: 14 },
+  "nariman-point": { lat: 18.9281, lng: 72.824, zoom: 14 },
+  "bandra-west": { lat: 19.0596, lng: 72.8295, zoom: 14 },
   "hinjewadi": { lat: 18.5913, lng: 73.7389, zoom: 14 },
   "kharadi": { lat: 18.5514, lng: 73.9348, zoom: 14 },
   "magarpatta": { lat: 18.5158, lng: 73.9272, zoom: 14 },
   "baner": { lat: 18.559, lng: 73.7868, zoom: 14 },
   "omr": { lat: 12.901, lng: 80.2279, zoom: 14 },
   "taramani": { lat: 12.9863, lng: 80.2432, zoom: 14 },
+  "perungudi": { lat: 12.9636, lng: 80.2468, zoom: 14 },
+  "thoraipakkam": { lat: 12.941, lng: 80.236, zoom: 14 },
+  "sholinganallur": { lat: 12.901, lng: 80.2279, zoom: 14 },
   "siruseri": { lat: 12.8285, lng: 80.2185, zoom: 14 },
+  "guindy": { lat: 13.0102, lng: 80.2157, zoom: 14 },
+  "porur": { lat: 13.0213, lng: 80.1753, zoom: 14 },
+  "nungambakkam": { lat: 13.0604, lng: 80.2496, zoom: 14 },
+  "velachery": { lat: 12.9755, lng: 80.2207, zoom: 14 },
+  "ambattur": { lat: 13.0956, lng: 80.1657, zoom: 14 },
+  "adyar": { lat: 12.9906, lng: 80.2422, zoom: 14 },
+  "tambaram": { lat: 12.9249, lng: 80.12, zoom: 14 },
   "sector-v": { lat: 22.5804, lng: 88.4378, zoom: 14 },
   "infopark": { lat: 10.0104, lng: 76.3608, zoom: 14 },
 };
@@ -76,10 +105,32 @@ function matchLocality(c: HubCompany, localitySlug: string): boolean {
   if (q === "banashankari" && (text.includes("kengeri") || text.includes("global village") || text.includes("basavanagudi"))) return true;
   if (q === "marathahalli" && (text.includes("yemalur") || text.includes("varthur") || text.includes("munnekollal"))) return true;
   if (q === "manyata" && (text.includes("nagawara") || text.includes("nagavara"))) return true;
-  if (q === "hitec city" && (text.includes("hitec") || text.includes("cyberabad") || text.includes("madhapur") || text.includes("knowledge city"))) return true;
+  if (q === "hitec city" && (text.includes("hitec") || text.includes("hitech") || text.includes("cyberabad") || text.includes("madhapur") || text.includes("knowledge city"))) return true;
+  if (q === "financial district" && (text.includes("nanakramguda") || text.includes("nanakaramguda") || text.includes("waverock"))) return true;
+  if (q === "begumpet" && (text.includes("somajiguda") || text.includes("ameerpet") || text.includes("panjagutta"))) return true;
+  if (q === "kukatpally" && (text.includes("kphb") || text.includes("miyapur") || text.includes("bachupally"))) return true;
+  if (q === "uppal" && (text.includes("pocharam") || text.includes("nacharam"))) return true;
+  if (q === "kokapet" && (text.includes("neopolis") || text.includes("gandipet"))) return true;
   if (q === "hinjewadi" && (text.includes("hinjewadi") || text.includes("hinjawadi") || text.includes("rajiv gandhi infotech"))) return true;
   if (q === "bkc" && (text.includes("bkc") || text.includes("bandra kurla"))) return true;
-  if (q === "omr" && (text.includes("omr") || text.includes("old mahabalipuram") || text.includes("sholinganallur") || text.includes("taramani") || text.includes("siruseri"))) return true;
+  if (q === "lower parel" && (text.includes("worli") || text.includes("prabhadevi") || text.includes("dadar"))) return true;
+  if (q === "andheri east" && (text.includes("seepz") || text.includes("midc") || text.includes("marol") || text.includes("chakala"))) return true;
+  if (q === "goregaon" && (text.includes("nesco") || text.includes("ram mandir"))) return true;
+  if (q === "vikhroli" && (text.includes("kanjurmarg") || text.includes("bhandup") || text.includes("ghatkopar"))) return true;
+  if (q === "vashi" && (text.includes("sanpada") || text.includes("navi mumbai"))) return true;
+  if (q === "belapur" && (text.includes("kharghar") || text.includes("seawoods") || text.includes("nerul"))) return true;
+  if (q === "airoli" && (text.includes("ghansoli") || text.includes("rabale") || text.includes("millennium business park"))) return true;
+  if (q === "nariman point" && (text.includes("fort") || text.includes("colaba") || text.includes("churchgate"))) return true;
+  if (q === "omr" && (text.includes("omr") || text.includes("old mahabalipuram") || text.includes("sholinganallur") || text.includes("taramani") || text.includes("siruseri") || text.includes("perungudi") || text.includes("thoraipakkam"))) return true;
+  if (q === "taramani" && (text.includes("tidel") || text.includes("ascendas"))) return true;
+  if (q === "sholinganallur" && (text.includes("karapakkam") || text.includes("elcot"))) return true;
+  if (q === "siruseri" && (text.includes("sipcot") || text.includes("navalur") || text.includes("navaloor") || text.includes("kelambakkam"))) return true;
+  if (q === "guindy" && (text.includes("olympia") || text.includes("ekkattuthangal"))) return true;
+  if (q === "porur" && (text.includes("dlf") || text.includes("manapakkam") || text.includes("maduravoyal"))) return true;
+  if (q === "nungambakkam" && (text.includes("anna salai") || text.includes("thousand lights") || text.includes("teynampet") || text.includes("egmore"))) return true;
+  if (q === "ambattur" && (text.includes("kosmo") || text.includes("anna nagar"))) return true;
+  if (q === "adyar" && (text.includes("iitm") || text.includes("research park"))) return true;
+  if (q === "tambaram" && (text.includes("mepz") || text.includes("chromepet") || text.includes("pallavaram"))) return true;
   return false;
 }
 

@@ -36,3 +36,20 @@ test("a stale version on other views still answers with the current dataset", op
   assert.equal(stale.body.version, fresh.body.version);
   assert.equal(stale.body.companies, fresh.body.companies);
 });
+
+test("hub jobs view filters to the selected hub location by default and validates location scope", options, async () => {
+  const chennaiLocal = await fetch(new URL("/api/tech-atlas/hub?hub=chennai&view=jobs&limit=50", base));
+  assert.equal(chennaiLocal.status, 200);
+  const localBody = await chennaiLocal.json();
+  for (const job of localBody.jobs) {
+    assert.match(job.location_name || "", /chennai|madras|omr|sholinganallur|taramani|siruseri|guindy|perungudi|tidel|guduvanchery|thoraipakkam|karapakkam|velachery|adyar|nungambakkam|ambattur|porur|tambaram|navalur/i);
+  }
+
+  const chennaiAll = await fetch(new URL("/api/tech-atlas/hub?hub=chennai&view=jobs&location=all&limit=50", base));
+  assert.equal(chennaiAll.status, 200);
+  const allBody = await chennaiAll.json();
+  assert.ok(allBody.total >= localBody.total);
+
+  const invalidLocation = await fetch(new URL("/api/tech-atlas/hub?hub=chennai&view=jobs&location=mars", base));
+  assert.equal(invalidLocation.status, 400);
+});

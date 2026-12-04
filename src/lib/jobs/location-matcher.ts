@@ -38,6 +38,8 @@ export function normalizeCityKey(city: string): string {
   return c;
 }
 
+const hasWord = (loc: string, word: string) => new RegExp(`\\b${word}\\b`, "i").test(loc);
+
 /**
  * Checks whether a job's reported location matches the target city/metro place.
  */
@@ -55,7 +57,7 @@ export function jobMatchesLocation(
     return (
       loc.includes("bangalore") ||
       loc.includes("bengaluru") ||
-      loc.includes("blr") ||
+      hasWord(loc, "blr") ||
       loc.includes("whitefield") ||
       loc.includes("electronic city") ||
       loc.includes("koramangala") ||
@@ -68,7 +70,21 @@ export function jobMatchesLocation(
       loc.includes("domlur") ||
       loc.includes("hebbal") ||
       loc.includes("harlur") ||
-      loc.includes("sarjapur")
+      loc.includes("sarjapur") ||
+      loc.includes("hsr layout") ||
+      loc.includes("jayanagar") ||
+      loc.includes("jp nagar") ||
+      loc.includes("yelahanka") ||
+      loc.includes("mg road") ||
+      loc.includes("ulsoor") ||
+      loc.includes("ecospace") ||
+      loc.includes("outer ring road") ||
+      hasWord(loc, "orr") ||
+      loc.includes("bagmane") ||
+      loc.includes("devanahalli") ||
+      loc.includes("mahadevapura") ||
+      loc.includes("hoodi") ||
+      loc.includes("bommanahalli")
     );
   }
 
@@ -76,6 +92,7 @@ export function jobMatchesLocation(
     return (
       loc.includes("hyderabad") ||
       loc.includes("secunderabad") ||
+      hasWord(loc, "hyd") ||
       loc.includes("hitec") ||
       loc.includes("gachibowli") ||
       loc.includes("madhapur") ||
@@ -84,7 +101,14 @@ export function jobMatchesLocation(
       loc.includes("raidurg") ||
       loc.includes("nanakramguda") ||
       loc.includes("kokapet") ||
-      loc.includes("begumpet")
+      loc.includes("begumpet") ||
+      loc.includes("jubilee hills") ||
+      loc.includes("banjara hills") ||
+      loc.includes("manikonda") ||
+      loc.includes("kukatpally") ||
+      loc.includes("miyapur") ||
+      loc.includes("pocharam") ||
+      loc.includes("shamshabad")
     );
   }
 
@@ -92,14 +116,30 @@ export function jobMatchesLocation(
     return (
       loc.includes("chennai") ||
       loc.includes("madras") ||
-      loc.includes("omr") ||
+      hasWord(loc, "maa") ||
+      hasWord(loc, "omr") ||
       loc.includes("sholinganallur") ||
       loc.includes("taramani") ||
       loc.includes("siruseri") ||
       loc.includes("guindy") ||
       loc.includes("perungudi") ||
       loc.includes("tidel") ||
-      loc.includes("guduvanchery")
+      loc.includes("guduvanchery") ||
+      loc.includes("thoraipakkam") ||
+      loc.includes("karapakkam") ||
+      loc.includes("velachery") ||
+      loc.includes("adyar") ||
+      loc.includes("nungambakkam") ||
+      loc.includes("ambattur") ||
+      loc.includes("porur") ||
+      loc.includes("tambaram") ||
+      loc.includes("navalur") ||
+      loc.includes("ramapuram") ||
+      loc.includes("vadapalani") ||
+      loc.includes("alwarpet") ||
+      loc.includes("teynampet") ||
+      loc.includes("kotturpuram") ||
+      loc.includes("egmore")
     );
   }
 
@@ -113,7 +153,14 @@ export function jobMatchesLocation(
       loc.includes("balewadi") ||
       loc.includes("yerwada") ||
       loc.includes("kalyani nagar") ||
-      loc.includes("viman nagar")
+      loc.includes("viman nagar") ||
+      loc.includes("wakad") ||
+      loc.includes("hadapsar") ||
+      loc.includes("aundh") ||
+      loc.includes("pimpri") ||
+      loc.includes("chinchwad") ||
+      loc.includes("shivajinagar") ||
+      loc.includes("koregaon park")
     );
   }
 
@@ -128,7 +175,14 @@ export function jobMatchesLocation(
       loc.includes("cyberhub") ||
       loc.includes("faridabad") ||
       loc.includes("udyog vihar") ||
-      loc.includes("connaught place")
+      loc.includes("connaught place") ||
+      hasWord(loc, "ncr") ||
+      loc.includes("aerocity") ||
+      loc.includes("saket") ||
+      loc.includes("okhla") ||
+      loc.includes("golf course road") ||
+      loc.includes("sohna road") ||
+      loc.includes("ghaziabad")
     );
   }
 
@@ -137,14 +191,29 @@ export function jobMatchesLocation(
       loc.includes("mumbai") ||
       loc.includes("navi mumbai") ||
       loc.includes("thane") ||
-      loc.includes("bkc") ||
+      loc.includes("bombay") ||
+      hasWord(loc, "bkc") ||
       loc.includes("bandra") ||
       loc.includes("powai") ||
       loc.includes("andheri") ||
       loc.includes("lower parel") ||
       loc.includes("vikhroli") ||
       loc.includes("goregaon") ||
-      loc.includes("ghansoli")
+      loc.includes("ghansoli") ||
+      loc.includes("malad") ||
+      loc.includes("worli") ||
+      loc.includes("nariman point") ||
+      loc.includes("seepz") ||
+      loc.includes("chakala") ||
+      loc.includes("dadar") ||
+      loc.includes("airoli") ||
+      loc.includes("belapur") ||
+      loc.includes("vashi") ||
+      loc.includes("turbhe") ||
+      loc.includes("mahape") ||
+      loc.includes("kurla") ||
+      loc.includes("santacruz") ||
+      loc.includes("prabhadevi")
     );
   }
 
@@ -155,7 +224,8 @@ export function jobMatchesLocation(
       loc.includes("salt lake") ||
       loc.includes("rajarhat") ||
       loc.includes("new town") ||
-      loc.includes("sector v")
+      loc.includes("sector v") ||
+      loc.includes("bantala")
     );
   }
 
@@ -165,42 +235,61 @@ export function jobMatchesLocation(
       loc.includes("cochin") ||
       loc.includes("infopark") ||
       loc.includes("kakkanad") ||
-      loc.includes("smartcity")
+      loc.includes("smartcity") ||
+      loc.includes("ernakulam")
     );
   }
 
   if (cityKey === "silicon-valley") {
     return (
       loc.includes("san francisco") ||
+      hasWord(loc, "sf") ||
       loc.includes("mountain view") ||
       loc.includes("palo alto") ||
       loc.includes("sunnyvale") ||
       loc.includes("san jose") ||
       loc.includes("menlo park") ||
+      loc.includes("santa clara") ||
+      loc.includes("cupertino") ||
+      loc.includes("redwood city") ||
+      loc.includes("san mateo") ||
+      loc.includes("fremont") ||
+      loc.includes("oakland") ||
+      loc.includes("berkeley") ||
       loc.includes("silicon valley") ||
       loc.includes("bay area")
     );
   }
 
-  if (cityKey === "new-york") return loc.includes("new york") || loc.includes("nyc") || loc.includes("manhattan") || loc.includes("brooklyn");
-  if (cityKey === "seattle") return loc.includes("seattle") || loc.includes("bellevue") || loc.includes("wa") || loc.includes("washington");
-  if (cityKey === "austin") return loc.includes("austin") || loc.includes("tx") || loc.includes("texas");
-  if (cityKey === "boston") return loc.includes("boston") || loc.includes("cambridge") || loc.includes("ma") || loc.includes("massachusetts");
-  if (cityKey === "los-angeles") return loc.includes("los angeles") || loc.includes("santa monica") || loc.includes("culver") || loc.includes("ca") || loc.includes("california");
-  if (cityKey === "chicago") return loc.includes("chicago") || loc.includes("il") || loc.includes("illinois");
-  if (cityKey === "denver") return loc.includes("denver") || loc.includes("boulder") || loc.includes("co") || loc.includes("colorado");
-  if (cityKey === "atlanta") return loc.includes("atlanta") || loc.includes("ga") || loc.includes("georgia");
-  if (cityKey === "san-diego") return loc.includes("san diego") || loc.includes("la jolla") || loc.includes("san marcos");
-  if (cityKey === "london") return loc.includes("london") || loc.includes("united kingdom") || loc.includes("uk");
-  if (cityKey === "toronto") return loc.includes("toronto") || loc.includes("on") || loc.includes("ontario") || loc.includes("canada");
-  if (cityKey === "berlin") return loc.includes("berlin") || loc.includes("germany");
-  if (cityKey === "singapore") return loc.includes("singapore");
-  if (cityKey === "dubai") return loc.includes("dubai");
-  if (cityKey === "paris") return loc.includes("paris") || loc.includes("france");
-  if (cityKey === "amsterdam") return loc.includes("amsterdam") || loc.includes("netherlands");
-  if (cityKey === "dublin") return loc.includes("dublin") || loc.includes("ireland");
-  if (cityKey === "tokyo") return loc.includes("tokyo") || loc.includes("japan");
-  if (cityKey === "sydney") return loc.includes("sydney") || loc.includes("australia") || loc.includes("nsw");
+  if (cityKey === "new-york") {
+    return (
+      loc.includes("new york") ||
+      hasWord(loc, "nyc") ||
+      hasWord(loc, "ny") ||
+      loc.includes("manhattan") ||
+      loc.includes("brooklyn") ||
+      loc.includes("jersey city") ||
+      loc.includes("hoboken")
+    );
+  }
+  if (cityKey === "seattle") return loc.includes("seattle") || loc.includes("bellevue") || loc.includes("redmond") || loc.includes("kirkland") || hasWord(loc, "wa");
+  if (cityKey === "austin") return loc.includes("austin") || loc.includes("round rock") || loc.includes("cedar park");
+  if (cityKey === "boston") return loc.includes("boston") || loc.includes("waltham") || loc.includes("somerville") || (loc.includes("cambridge") && (hasWord(loc, "ma") || loc.includes("massachusetts")));
+  if (cityKey === "los-angeles") return loc.includes("los angeles") || loc.includes("santa monica") || loc.includes("culver") || loc.includes("pasadena") || loc.includes("burbank") || loc.includes("irvine");
+  if (cityKey === "chicago") return loc.includes("chicago") || loc.includes("evanston") || loc.includes("naperville");
+  if (cityKey === "denver") return loc.includes("denver") || loc.includes("boulder") || loc.includes("broomfield");
+  if (cityKey === "atlanta") return loc.includes("atlanta") || loc.includes("alpharetta") || loc.includes("marietta");
+  if (cityKey === "san-diego") return loc.includes("san diego") || loc.includes("la jolla") || loc.includes("carlsbad");
+  if (cityKey === "london") return loc.includes("london") || loc.includes("shoreditch") || loc.includes("canary wharf") || loc.includes("farringdon");
+  if (cityKey === "toronto") return loc.includes("toronto") || loc.includes("mississauga") || loc.includes("markham") || loc.includes("north york");
+  if (cityKey === "berlin") return loc.includes("berlin") || loc.includes("potsdam");
+  if (cityKey === "singapore") return loc.includes("singapore") || hasWord(loc, "sg");
+  if (cityKey === "dubai") return loc.includes("dubai") || hasWord(loc, "dic") || hasWord(loc, "difc");
+  if (cityKey === "paris") return loc.includes("paris") || loc.includes("la défense") || loc.includes("la defense") || loc.includes("neuilly");
+  if (cityKey === "amsterdam") return loc.includes("amsterdam") || loc.includes("schiphol") || loc.includes("amstelveen");
+  if (cityKey === "dublin") return loc.includes("dublin") || loc.includes("sandyford") || loc.includes("leopardstown");
+  if (cityKey === "tokyo") return loc.includes("tokyo") || loc.includes("shibuya") || loc.includes("shinjuku") || loc.includes("minato");
+  if (cityKey === "sydney") return loc.includes("sydney") || hasWord(loc, "nsw") || loc.includes("parramatta");
 
   const raw = targetCity.toLowerCase().trim();
   return loc.includes(raw);

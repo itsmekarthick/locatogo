@@ -195,6 +195,7 @@ export function GlobalTechExplorer({
 
   // Job Board Search & Filters
   const [jobSearch, setJobSearch] = useState("");
+  const [jobLocation, setJobLocation] = useState<"hub" | "all">("hub");
   const [jobWorkplace, setJobWorkplace] = useState<string>("all");
   const [jobExperience, setJobExperience] = useState<string>("all");
   const [jobDepartment, setJobDepartment] = useState<string>("all");
@@ -249,6 +250,7 @@ export function GlobalTechExplorer({
   const jobsResource = useHubResource<{ total: number; jobs: HubJob[] }>(
     viewMode === "jobs"
       ? hubUrl("jobs", { ...hubFilters, hiring: false }, {
+          location: jobLocation,
           workplace: choice(jobWorkplace),
           level: choice(jobExperience),
           department: choice(jobDepartment),
@@ -389,7 +391,7 @@ export function GlobalTechExplorer({
   // Reset job page when job filters change
   useEffect(() => {
     setJobPage(1);
-  }, [jobSearch, jobWorkplace, jobExperience, jobDepartment, filterKey]);
+  }, [jobSearch, jobLocation, jobWorkplace, jobExperience, jobDepartment, filterKey]);
 
   const [selectedCompany, setSelectedCompany] = useState<CompanyDetail | null>(null);
   const [mobilePeekCompany, setMobilePeekCompany] = useState<CompanyDetail | null>(null);
@@ -566,6 +568,7 @@ export function GlobalTechExplorer({
     setSearchQuery("");
     setDebouncedQuery("");
     setGridPage(1);
+    setJobLocation("hub");
     setJobPage(1);
     setLocationBanner(null);
 
@@ -1172,10 +1175,12 @@ export function GlobalTechExplorer({
             page={jobPage}
             pageSize={JOB_PAGE_SIZE}
             totalPages={totalJobPages}
+            location={jobLocation}
             workplace={jobWorkplace}
             experience={jobExperience}
             department={jobDepartment}
             search={jobSearch}
+            onLocation={setJobLocation}
             onWorkplace={setJobWorkplace}
             onExperience={setJobExperience}
             onDepartment={setJobDepartment}

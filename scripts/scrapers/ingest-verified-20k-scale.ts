@@ -92,16 +92,33 @@ const HUB_ANCHORS: Record<string, Anchor[]> = {
   mumbai: [
     [19.0653, 72.8679, "BKC, Mumbai"],
     [19.1197, 72.9051, "Powai"],
-    [19.0022, 72.8286, "Lower Parel"],
-    [19.1136, 72.8697, "Andheri East"],
-    [19.0330, 73.0297, "Navi Mumbai"],
+    [19.0022, 72.8286, "Lower Parel & Worli"],
+    [19.1136, 72.8697, "Andheri East & SEEPZ"],
+    [19.1551, 72.8520, "Goregaon East & NESCO"],
+    [19.1828, 72.8364, "Malad Mindspace"],
+    [19.1116, 72.9278, "Vikhroli & Kanjurmarg"],
+    [19.2000, 72.9560, "Thane"],
+    [19.1579, 72.9990, "Airoli Mindspace"],
+    [19.0771, 72.9986, "Vashi & Sanpada"],
+    [19.0330, 73.0297, "Belapur & Kharghar"],
+    [18.9281, 72.8240, "Nariman Point & Fort"],
+    [19.0596, 72.8295, "Bandra West"],
   ],
   hyderabad: [
     [17.4435, 78.3772, "HITEC City"],
     [17.4401, 78.3489, "Gachibowli"],
     [17.4193, 78.3385, "Financial District"],
     [17.4483, 78.3915, "Madhapur"],
+    [17.4339, 78.3758, "Raidurg Knowledge City"],
+    [17.4622, 78.3568, "Kondapur"],
+    [17.3924, 78.3292, "Kokapet & Neopolis"],
+    [17.4050, 78.3840, "Manikonda"],
+    [17.4326, 78.4071, "Jubilee Hills"],
     [17.4256, 78.4426, "Banjara Hills"],
+    [17.4437, 78.4631, "Begumpet & Somajiguda"],
+    [17.4948, 78.3996, "Kukatpally & Miyapur"],
+    [17.4065, 78.5591, "Uppal & Pocharam"],
+    [17.4399, 78.4983, "Secunderabad"],
   ],
   pune: [
     [18.5913, 73.7389, "Hinjewadi IT Park"],
@@ -111,10 +128,18 @@ const HUB_ANCHORS: Record<string, Anchor[]> = {
     [18.5590, 73.7868, "Baner"],
   ],
   chennai: [
-    [12.9896, 80.2484, "Taramani / OMR"],
+    [12.9896, 80.2484, "Taramani & TIDEL Park"],
+    [12.9636, 80.2468, "Perungudi & OMR"],
+    [12.9410, 80.2360, "Thoraipakkam & OMR"],
     [12.9010, 80.2279, "Sholinganallur"],
-    [13.0102, 80.2157, "Guindy"],
-    [13.0604, 80.2496, "Nungambakkam"],
+    [12.8285, 80.2185, "Siruseri SIPCOT"],
+    [13.0102, 80.2157, "Guindy Industrial Estate"],
+    [13.0213, 80.1753, "Porur & DLF IT Park"],
+    [13.0604, 80.2496, "Nungambakkam & Anna Salai"],
+    [12.9755, 80.2207, "Velachery"],
+    [13.0956, 80.1657, "Ambattur & Anna Nagar"],
+    [12.9906, 80.2422, "Adyar & IITM Research Park"],
+    [12.9249, 80.1200, "Tambaram & MEPZ"],
   ],
   kolkata: [
     [22.5726, 88.4339, "Salt Lake Sector V"],
@@ -240,8 +265,8 @@ function slugify(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .slice(0, 80)
+    .replace(/^-+|-+$/g, "");
 }
 
 function bareHost(url: string | null | undefined): string | null {

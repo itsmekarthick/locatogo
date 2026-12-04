@@ -49,7 +49,7 @@ Migration `202611010001_job_role_facets.sql` adds `role_category`, `role_level` 
 A hub is a domain: its companies are the published tech listings with coordinates whose `listings.domain_id` is the hub's domain (`hubDomainSlug` maps hub ids to domain slugs), and its roles are those companies' active roles. Migration `202612030001_tech_atlas_hub_engine.sql` defines this once in `tech_atlas_hub_listings`, which every other function filters through:
 
 - `tech_atlas_hub_companies` returns all matching companies of a hub as one compact JSON value (no PostgREST row cap). With role filters on, a company is kept when one of its roles passes them, and its count is those roles.
-- `tech_atlas_hub_job_facets`, `tech_atlas_hub_jobs` (paged roles) and `tech_atlas_hub_summary` (per-domain companies, hiring companies and roles) use the same scope.
+- `tech_atlas_hub_job_facets`, `tech_atlas_hub_jobs` (paged roles filtered to the selected hub's location by default via `tech_atlas_job_matches_hub`, or `p_location = 'all'` for every office location) and `tech_atlas_hub_summary` (per-domain companies, hiring companies and roles) use the same scope.
 
 `src/lib/atlas/hub-engine.ts` loads a hub's filtered companies once into a `HubDataset` (`src/lib/atlas/hub-model.ts`), keeps it in a bounded in-process cache for two minutes, and projects every answer from that one dataset: exact totals and faceted sector counts, sorted pages, supercluster clusters for a map area, cluster leaves, id lookups and radius counts. Because they share one dataset, the list total, header counts, sector chips and the sum of the map clusters always agree. Each answer carries the dataset `version`; when it changes between list pages the client restarts the list instead of mixing two datasets.
 

@@ -39,7 +39,7 @@ Phase 3: `createCustomField`, `saveSocialLink`, `saveHours`, `uploadListingMedia
 - `view=leaves`: `cluster`, `offset`, `limit` (up to 50). The companies of one cluster by name, with their `total`. Cluster ids belong to one dataset version: when `v` is given and still differs after the reload check, the response is an uncached 409 with the current `version`.
 - `view=lookup`: `ids` (up to 50 UUIDs). Companies of the hub by id, ignoring the other filters.
 - `view=ring`: `lat`, `lng`, `km` (up to 100). How many matching companies are within the radius.
-- `view=jobs`: `workplace`, `level`, `department`, `search`, `offset`, `limit` (up to 50). The roles of the matching companies with their `total`.
+- `view=jobs`: `location` (`hub` default — matches roles located in the selected hub, or `all` for every office location of matching companies), `workplace`, `level`, `department`, `search`, `offset`, `limit` (up to 50). The roles of the matching companies with their `total`.
 - `view=facets`: role counts per level, work mode and role type, `freshers`, `roles`, and `companies` (how many companies have a matching role).
 
 Responses are public and cached by browsers for 60 seconds (`max-age=60`; `s-maxage=300` only applies if a shared cache such as Cloud CDN is added). They expose only published listings and active roles and accept no tenant ID.

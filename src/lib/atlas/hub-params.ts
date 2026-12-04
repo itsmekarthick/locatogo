@@ -66,7 +66,10 @@ export type HubInitialData = {
   clusters: { version: string; box: ClusterBox; zoom: number; features: MapFeature[] };
 };
 
+export type HubJobLocationScope = "hub" | "all";
+
 export type HubJobQuery = {
+  location: HubJobLocationScope;
   workplace: string | null;
   level: string | null;
   department: string | null;

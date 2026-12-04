@@ -251,6 +251,7 @@ export async function loadHubJobs(filters: HubFilters, query: HubJobQuery, offse
   const { data, error } = await createSupabasePublicClient({ revalidate: false }).rpc("tech_atlas_hub_jobs", {
     ...rpcFilters(filters),
     p_type: filters.type,
+    p_location: query.location,
     p_workplace: query.workplace,
     p_level: query.level,
     p_department: query.department,

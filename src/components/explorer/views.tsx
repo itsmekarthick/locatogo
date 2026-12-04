@@ -139,10 +139,12 @@ type JobsViewProps = {
   page: number;
   pageSize: number;
   totalPages: number;
+  location: "hub" | "all";
   workplace: string;
   experience: string;
   department: string;
   search: string;
+  onLocation: (value: "hub" | "all") => void;
   onWorkplace: (value: string) => void;
   onExperience: (value: string) => void;
   onDepartment: (value: string) => void;
@@ -165,10 +167,12 @@ export function JobsView({
   page,
   pageSize,
   totalPages,
+  location,
   workplace,
   experience,
   department,
   search,
+  onLocation,
   onWorkplace,
   onExperience,
   onDepartment,
@@ -186,17 +190,27 @@ export function JobsView({
               <Badge variant="success" dot>
                 Live verified openings
               </Badge>
-              <span className="text-sm text-fg-subtle">{hubName}</span>
+              <span className="text-sm text-fg-subtle">{location === "hub" ? hubName : `${hubName} companies (all offices)`}</span>
             </div>
             <h2 className="mt-3 font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
               <RollingNumber value={totalOpenings} /> active positions
             </h2>
             <p className="mt-1 max-w-[60ch] text-sm text-fg-muted">
-              Synced from Greenhouse, Lever, Ashby and company career pages in {hubName}.
+              {location === "hub"
+                ? `Open roles located in ${hubName} from Greenhouse, Lever, Ashby and company career pages.`
+                : `All open roles across companies in ${hubName}, including other offices and remote locations.`}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Select
+              aria-label="Location"
+              value={location}
+              onChange={(event) => onLocation(event.target.value === "all" ? "all" : "hub")}
+            >
+              <option value="hub">{hubName} only</option>
+              <option value="all">All company locations</option>
+            </Select>
             <Select aria-label="Workplace" value={workplace} onChange={(event) => onWorkplace(event.target.value)}>
               <option value="all">All workplaces</option>
               <option value="remote">Remote</option>
@@ -356,8 +370,19 @@ export function JobsView({
           <Card variant="outline" padding="none">
             <EmptyState
               icon={<BriefcaseIcon />}
-              title="No matching live jobs"
-              description="Try another workplace mode, experience level or search term."
+              title={location === "hub" ? `No matching live jobs in ${hubName}` : "No matching live jobs"}
+              description={
+                location === "hub"
+                  ? "Try switching Location to all company locations, or change workplace, experience or search."
+                  : "Try another workplace mode, experience level or search term."
+              }
+              action={
+                location === "hub" ? (
+                  <Button variant="secondary" size="sm" onClick={() => onLocation("all")}>
+                    Show all company locations
+                  </Button>
+                ) : undefined
+              }
             />
           </Card>
         )}
