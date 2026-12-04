@@ -9,11 +9,22 @@ export type TechCorridor = {
 
 export const HUB_CORRIDORS: Record<string, TechCorridor[]> = {
   bengaluru: [
-    { id: "indiranagar", name: "Indiranagar", lat: 12.9784, lng: 77.6408, radiusKm: 2.2, keywords: ["indiranagar", "100 feet", "domlur", "hal"] },
-    { id: "orr-bellandur", name: "ORR Bellandur", lat: 12.9279, lng: 77.6762, radiusKm: 3.2, keywords: ["bellandur", "outer ring", "orr", "kadubeesanahalli", "sarjapur", "devarabisanahalli", "ecospace", "ecoworld"] },
-    { id: "koramangala", name: "Koramangala", lat: 12.9352, lng: 77.6245, radiusKm: 2.2, keywords: ["koramangala", "ejipura", "madiwala"] },
-    { id: "hsr", name: "HSR Layout", lat: 12.9121, lng: 77.6446, radiusKm: 2.2, keywords: ["hsr", "agara", "bommanahalli"] },
-    { id: "whitefield", name: "Whitefield", lat: 12.9698, lng: 77.7500, radiusKm: 3.8, keywords: ["whitefield", "itpl", "mahadevapura", "brookefield", "hoodi", "bagmane"] },
+    { id: "indiranagar", name: "Indiranagar", lat: 12.9784, lng: 77.6408, radiusKm: 2.2, keywords: ["indiranagar", "100 feet", "hal", "jeevan bima"] },
+    { id: "orr-bellandur", name: "ORR Bellandur", lat: 12.9279, lng: 77.6762, radiusKm: 3.2, keywords: ["bellandur", "outer ring", "orr", "kadubeesanahalli", "devarabisanahalli", "ecospace", "ecoworld", "embassy techvillage"] },
+    { id: "koramangala", name: "Koramangala", lat: 12.9352, lng: 77.6245, radiusKm: 2.2, keywords: ["koramangala", "ejipura", "madiwala", "adugodi"] },
+    { id: "hsr", name: "HSR Layout", lat: 12.9121, lng: 77.6446, radiusKm: 2.4, keywords: ["hsr", "agara", "bommanahalli"] },
+    { id: "whitefield", name: "Whitefield & ITPB", lat: 12.9698, lng: 77.7500, radiusKm: 3.8, keywords: ["whitefield", "itpl", "itpb", "epip", "hoodi", "kadugodi", "brookefield", "kundalahalli"] },
+    { id: "electronic-city", name: "Electronic City", lat: 12.8452, lng: 77.6602, radiusKm: 3.8, keywords: ["electronic city", "electronics city", "ecity", "e-city", "bommasandra", "neeladri"] },
+    { id: "manyata-hebbal", name: "Manyata & Hebbal", lat: 13.0458, lng: 77.6195, radiusKm: 3.2, keywords: ["manyata", "hebbal", "nagawara", "nagavara", "thanisandra", "sahakara nagar", "jakkur"] },
+    { id: "mg-road-cbd", name: "MG Road & CBD", lat: 12.9754, lng: 77.6024, radiusKm: 2.4, keywords: ["mg road", "brigade road", "cbd", "ashok nagar", "richmond", "lavelle", "ulsoor", "vasanth nagar", "cubbon"] },
+    { id: "domlur-egl", name: "Domlur & EGL", lat: 12.9606, lng: 77.6417, radiusKm: 2.0, keywords: ["domlur", "embassy golflinks", "egl", "challaghatta", "kodihalli"] },
+    { id: "bagmane-mahadevapura", name: "Bagmane & Mahadevapura", lat: 12.9866, lng: 77.6790, radiusKm: 3.2, keywords: ["bagmane", "cv raman nagar", "mahadevapura", "doddanakundi", "kr puram", "rmz infinity", "old madras"] },
+    { id: "marathahalli", name: "Marathahalli", lat: 12.9591, lng: 77.6974, radiusKm: 2.4, keywords: ["marathahalli", "munnekollal", "varthur", "yemalur"] },
+    { id: "sarjapur-road", name: "Sarjapur Road", lat: 12.9120, lng: 77.6960, radiusKm: 3.2, keywords: ["sarjapur", "kaikondrahalli", "carmelaram", "kasavanahalli", "harlur"] },
+    { id: "jp-nagar-btm", name: "JP Nagar, BTM & Jayanagar", lat: 12.9150, lng: 77.5960, radiusKm: 3.2, keywords: ["jp nagar", "jayanagar", "btm", "bannerghatta", "ibc", "basavanagudi"] },
+    { id: "yeshwanthpur-peenya", name: "Yeshwanthpur, Peenya & Malleshwaram", lat: 13.0150, lng: 77.5450, radiusKm: 4.0, keywords: ["yeshwanthpur", "peenya", "malleshwaram", "malleswaram", "rajajinagar", "world trade center"] },
+    { id: "yelahanka-north", name: "Yelahanka & North Bengaluru", lat: 13.1007, lng: 77.5963, radiusKm: 4.2, keywords: ["yelahanka", "devanahalli", "aerospace", "kogilu"] },
+    { id: "banashankari-kengeri", name: "Banashankari & Global Village", lat: 12.9220, lng: 77.5300, radiusKm: 3.8, keywords: ["banashankari", "kengeri", "global village", "rr nagar", "rajarajeshwari"] },
   ],
   hyderabad: [
     { id: "hitec-city", name: "HITEC City", lat: 17.4435, lng: 78.3772, radiusKm: 2.5, keywords: ["hitec", "hitech", "mindspace", "cyber towers", "raidurg"] },

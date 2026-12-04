@@ -12,14 +12,28 @@ export const revalidate = 3600;
 const LOCALITY_COORDS: Record<string, { lat: number; lng: number; zoom: number }> = {
   "whitefield": { lat: 12.9698, lng: 77.75, zoom: 14 },
   "koramangala": { lat: 12.9352, lng: 77.6245, zoom: 14 },
-  "electronic-city": { lat: 12.8399, lng: 77.677, zoom: 14 },
+  "electronic-city": { lat: 12.8452, lng: 77.6602, zoom: 14 },
   "outer-ring-road": { lat: 12.9279, lng: 77.6833, zoom: 14 },
   "bellandur": { lat: 12.926, lng: 77.6762, zoom: 14 },
   "indiranagar": { lat: 12.9784, lng: 77.6408, zoom: 14 },
+  "hsr-layout": { lat: 12.9121, lng: 77.6446, zoom: 14 },
   "adugodi": { lat: 12.9438, lng: 77.6074, zoom: 14 },
   "manyata": { lat: 13.0489, lng: 77.62, zoom: 14 },
   "marathahalli": { lat: 12.9591, lng: 77.6974, zoom: 14 },
   "hebbal": { lat: 13.0358, lng: 77.597, zoom: 14 },
+  "mg-road": { lat: 12.9754, lng: 77.6024, zoom: 14 },
+  "domlur": { lat: 12.9606, lng: 77.6417, zoom: 14 },
+  "bagmane": { lat: 12.9858, lng: 77.6631, zoom: 14 },
+  "mahadevapura": { lat: 12.9866, lng: 77.6978, zoom: 14 },
+  "sarjapur-road": { lat: 12.912, lng: 77.696, zoom: 14 },
+  "btm-layout": { lat: 12.9166, lng: 77.6101, zoom: 14 },
+  "jp-nagar": { lat: 12.9081, lng: 77.5959, zoom: 14 },
+  "jayanagar": { lat: 12.925, lng: 77.5938, zoom: 14 },
+  "bannerghatta-road": { lat: 12.9015, lng: 77.5998, zoom: 14 },
+  "malleshwaram": { lat: 13.0031, lng: 77.5643, zoom: 14 },
+  "yeshwanthpur": { lat: 13.025, lng: 77.54, zoom: 14 },
+  "yelahanka": { lat: 13.1007, lng: 77.5963, zoom: 14 },
+  "banashankari": { lat: 12.922, lng: 77.545, zoom: 14 },
   "hitec-city": { lat: 17.4435, lng: 78.3772, zoom: 14 },
   "gachibowli": { lat: 17.4401, lng: 78.3489, zoom: 14 },
   "financial-district": { lat: 17.4156, lng: 78.3428, zoom: 14 },
@@ -45,9 +59,23 @@ function matchLocality(c: HubCompany, localitySlug: string): boolean {
   const q = localitySlug.toLowerCase().replace(/-/g, " ").trim();
   const text = `${c.title || ""} ${c.locality || ""} ${c.address_line_1 || ""} ${c.short_description || ""}`.toLowerCase();
   if (text.includes(q)) return true;
-  if (q === "whitefield" && (text.includes("itpb") || text.includes("international tech park") || text.includes("kadugodi"))) return true;
-  if (q === "electronic city" && (text.includes("ecity") || text.includes("e-city"))) return true;
-  if (q === "outer ring road" && (text.includes("orr") || text.includes("kadubeesanahalli") || text.includes("bellandur") || text.includes("devarabisanahalli"))) return true;
+  if (q === "whitefield" && (text.includes("itpb") || text.includes("itpl") || text.includes("epip") || text.includes("international tech park") || text.includes("kadugodi"))) return true;
+  if (q === "electronic city" && (text.includes("ecity") || text.includes("e-city") || text.includes("electronics city") || text.includes("bommasandra"))) return true;
+  if (q === "outer ring road" && (text.includes("orr") || text.includes("kadubeesanahalli") || text.includes("bellandur") || text.includes("devarabisanahalli") || text.includes("ecospace") || text.includes("ecoworld"))) return true;
+  if (q === "hsr layout" && text.includes("hsr")) return true;
+  if (q === "mg road" && (text.includes("cbd") || text.includes("brigade road") || text.includes("ashok nagar") || text.includes("richmond") || text.includes("lavelle") || text.includes("ulsoor"))) return true;
+  if (q === "domlur" && (text.includes("embassy golflinks") || text.includes("egl"))) return true;
+  if (q === "bagmane" && (text.includes("cv raman nagar") || text.includes("c.v. raman"))) return true;
+  if (q === "mahadevapura" && (text.includes("doddanakundi") || text.includes("doddanekkundi") || text.includes("hoodi") || text.includes("brookefield") || text.includes("kr puram"))) return true;
+  if (q === "sarjapur road" && (text.includes("sarjapur") || text.includes("kaikondrahalli") || text.includes("carmelaram"))) return true;
+  if (q === "btm layout" && text.includes("btm")) return true;
+  if (q === "bannerghatta road" && (text.includes("bannerghatta") || text.includes("ibc knowledge"))) return true;
+  if (q === "malleshwaram" && (text.includes("malleswaram") || text.includes("rajajinagar") || text.includes("sadashivanagar"))) return true;
+  if (q === "yeshwanthpur" && (text.includes("peenya") || text.includes("world trade center"))) return true;
+  if (q === "yelahanka" && (text.includes("devanahalli") || text.includes("aerospace"))) return true;
+  if (q === "banashankari" && (text.includes("kengeri") || text.includes("global village") || text.includes("basavanagudi"))) return true;
+  if (q === "marathahalli" && (text.includes("yemalur") || text.includes("varthur") || text.includes("munnekollal"))) return true;
+  if (q === "manyata" && (text.includes("nagawara") || text.includes("nagavara"))) return true;
   if (q === "hitec city" && (text.includes("hitec") || text.includes("cyberabad") || text.includes("madhapur") || text.includes("knowledge city"))) return true;
   if (q === "hinjewadi" && (text.includes("hinjewadi") || text.includes("hinjawadi") || text.includes("rajiv gandhi infotech"))) return true;
   if (q === "bkc" && (text.includes("bkc") || text.includes("bandra kurla"))) return true;
